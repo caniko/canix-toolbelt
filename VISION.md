@@ -1,47 +1,38 @@
 # canix-toolbelt vision
 
-Reusable, host-agnostic building blocks extracted from Canix, plus one Cargo
-library and CLI that other Rust projects consume as crates rather than through
-Nix source injection. Two output families: `nixosModules.*` / `flakeModules.*` /
-`homeModules.*` and `lib.mk*Site` helpers for Nix users, and the
-`canix-toolbelt` crate for runtime-manifest loading, PR review/merge, campaign
-orchestration, qualification evidence and build-train coordination. Users are
-other NixOS fleets and Rust projects - including Canix itself - that want the
-stable parts without the host and secret coupling.
+Canix Toolbelt shares stable, host-agnostic code with other NixOS fleets and Rust
+projects, including Canix itself. Nix consumers use `nixosModules.*`,
+`flakeModules.*`, `homeModules.*` and `lib.mk*Site`. Rust consumers use the
+`canix-toolbelt` library and CLI through Cargo, not Nix source injection.
 
 ## Problem
 
-Good Nix modules and Rust helpers accrete inside one fleet repository until they
-are impossible to reuse: they read host names, secrets, or a private topology,
-and consumers copy them. Separately, a review/merge or qualification workflow
-implemented as shell glue cannot be tested or reused. The toolbelt keeps the
-low-churn pieces here with explicit inputs, and publishes the operational logic
-as a typed library with a thin CLI.
+Modules tied to host names, secrets or private topology end up copied. Shell
+glue makes review/merge and qualification hard to test or reuse. Toolbelt gives
+stable components explicit inputs and publishes typed operations behind a thin CLI.
 
 ## Principles
 
-- Extraction means low churn, no host/secret coupling, and usefulness outside
-  Canix. If a piece needs the fleet's identity, it stays in the fleet.
-- Reuse libraries, not source: consumers depend on the crate and its features;
-  no toolbelt subprocess or Canix dependency is required for the library paths.
-- Shared types are re-exported, not re-implemented. `build-train` preserves
-  Fleetix's `Connection`, `Service`, `serve`, `rollover` and `policy_identity`
-  as re-exports of the exact public types over `nix-manager-core`.
+- Extract low-churn code useful outside Canix without host/secret coupling.
+  Fleet identity stays in the fleet.
+- Depend on crate features, not copied source. Library callers need no Toolbelt
+  subprocess or Canix dependency.
+- Shared types are re-exported rather than reimplemented: `build-train`
+  re-exports Fleetix's exact `Connection`, `Service`, `serve` and
+  `policy_identity` over `nix-manager-core` (the `rollover` export was removed).
 - Policy is explicit and consumer-owned. Review policy comes from `--policy`,
   `CANIX_REVIEW_POLICY`, or a user-owned `review.pkl`; a missing policy is an
   error and `Policy::default()` fails validation. PR source branches never
   supply policy, and credentials never enter receipts.
-- Honest, resumable state. Repeated `review ensure` resumes the same durable
-  request; an ambiguous submission is reconciled and never replayed; only
-  `ready` exits zero.
+- Repeat `review ensure` to resume the same durable request. It reconciles
+  ambiguous submissions without replaying them; only `ready` exits zero.
 - Findings block until fixed in a freshly reviewed revision or dispositioned
   with source evidence; provider-addressed metadata cannot suppress them.
-- No silent fallbacks at boundaries: unsupported forges/transports fail
-  explicitly, credentials stay in declared environment or the existing `gh`
-  owner, and native modes fail closed rather than degrade.
-- Modules state their recovery boundary: the cloud-host profile keeps `/nix`,
+- Unsupported forges/transports error and native modes fail closed. Credentials
+  stay in the declared environment or with the existing `gh` owner.
+- Modules state their recovery boundary: cloud-host recovery keeps `/nix`,
   `/var/lib`, `/var/log`, `/etc/ssh` and snapshots on separate subvolumes, and
-  count limits are documented as limits, not backups.
+  snapshot count limits are not backups.
 
 ## Scope
 
@@ -52,39 +43,38 @@ as a typed library with a thin CLI.
   modde/mpv GPU adapters.
 - flake-parts modules for `treefmt-nix`, git-hooks, host-output selection and a
   ripgrep-based structure/boundary check; `lib.mk*Site` site plumbing.
-- Rust library/CLI: runtime manifest, `review` (Forge/Provider contracts,
-  GitHub/Roborev adapters), `orchestration` (journal, admission, recovery),
+- Rust library/CLI: runtime manifests, `review` (Forge/Provider contracts and
+  guarded merges), `orchestration` (journal, admission, recovery),
   `qualification` (inventories, receipts, Cargo graph comparison, sealed
-  handoff), `build-train`, `direct-network`, execution protocol.
+  handoff), `build-train`, `direct-network` and the execution protocol.
+  The former GitHub/Roborev pairing lost its Roborev adapter; the GitHub forge
+  and explicit Greptile adapter remain.
 - Schemas and generated wire contracts (`runtime/ReviewPolicy.pkl`,
   `EXECUTION_PROTOCOL.md`) with generation scripts kept in the package.
 
 ## Non-goals
 
-- A second host registry. The cloud-host module composes with the consumer's
-  existing `nixosSystem` builder and leaves NixOS options as the interface.
+- Another host registry. Cloud hosts use the consumer's `nixosSystem` builder
+  and normal NixOS options.
 - Starting workers, fetching credentials or conferring merge authority.
   Orchestration keeps journals and admission policy; the consumer owns hosts,
   routes, models and permissions.
-- Hiding an unattempted provider behind a fallback. Retired adapters (Greptile)
-  are removed, not kept as implicit defaults.
+- Provider fallbacks. Greptile requires explicit policy and never acts as a default.
 - A global GPU switch such as `DRI_PRIME`; roles stay independent and explicit
   settings win.
 
 ## Direction
 
-Unreleased work is the qualification surface: source-bound inventories, bounded
-execution receipts, legacy evidence verification, deterministic source export
-and composition-bound handoff sealing, with directory symlinks preserved
-byte-for-byte. Orchestration keeps adding bounded recovery and complete forge
-history. The trend is replacing scratch evidence helpers with typed Rust
-operations, while the 0.5.0 line moved shared construction onto registry Fleetix.
+Qualification now implements source-bound inventories, bounded receipts, legacy
+evidence verification, deterministic export preserving directory symlinks
+byte-for-byte, and composition-bound handoff sealing. Orchestration continues
+work on bounded recovery and complete forge history. Typed Rust replaces scratch
+evidence helpers; the 0.5.0 line moved shared construction to registry Fleetix.
 
 ## Place in the fleet
 
-Canix consumes it as a flake input (`flake.nix`) and through
-`homeModules`/`nixosModules` in `root/profiles/*`, `root/user/can/*` and
-`home/user/shared/skillnet.nix`; `pink-raven` pins its own canix-toolbelt input
-for the published execution-contract API.
-`docs/src/operations/repository-review.md` points operators at the
-`canix-toolbelt` review and merge commands.
+Canix pins the flake in `flake.nix` and uses `homeModules` and `nixosModules`
+in `root/profiles/*`, `root/user/can/*` and `home/user/shared/skillnet.nix`.
+`pink-raven` pins its own input for the execution-contract API.
+`docs/src/operations/repository-review.md` documents `canix-toolbelt` review
+and merge commands.

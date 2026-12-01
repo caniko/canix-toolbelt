@@ -1,131 +1,99 @@
 # Direct-network routing and readiness
 
 `canix-toolbelt.networking.directNetwork` enrolls explicit background cgroups.
-Desktop applications keep the host's VPN policy. Existing application sockets
-and resource slice limits survive route, resolver and daemon transitions.
+Desktop apps keep host VPN policy. Route, resolver and daemon transitions
+preserve existing sockets and slice limits.
 
 ## Uplink selection
 
-Ordinary Ethernet links are eligible. Bridges and bonds require an eligible
-member; VLANs require an eligible lower link. The traversal is bounded and
-container-only bridges are omitted. `directInterfaces` explicitly enrolls
-additional uplinks, including fleet WireGuard interfaces. An explicit virtual
-interface can back an eligible bridge or VLAN.
-Same-namespace VLAN parents come from iproute2's named `link` field. A foreign
-namespace's `link_index` cannot establish eligibility through a matching local
-interface index.
-Non-array or oversized link snapshots (more than 4096 interfaces) reject
-reconciliation and readiness before any route, nftables or DNS update.
+Ordinary Ethernet qualifies. Bridges and bonds need an eligible member; VLANs
+need an eligible lower link. Bounded traversal excludes container-only bridges.
+`directInterfaces` adds explicit uplinks, including fleet WireGuard and virtual
+interfaces backing bridges or VLANs. Use iproute2's named `link` for same-namespace
+VLAN parents; a foreign `link_index` may numerically collide with a local index
+and cannot establish eligibility. Non-array snapshots
+or more than 4096 interfaces fail reconciliation and readiness before route,
+nftables or DNS changes.
 
-Multipath routes retain every eligible nexthop, its weight, order and on-link
-flag. A route containing an ineligible nexthop is omitted as a whole. The daemon
-does not silently rewrite a producer's forwarding policy by removing members.
-Kernel-derived nexthop status flags, including `linkdown`, are accepted without
-being replayed as authored flags. The kernel derives current reachability and
-offload state from the actual devices; authored `onlink` remains preserved.
-The same flag vocabulary applies to route-level flags. Authored `pervasive`,
-unknown flags and malformed flag arrays reject eligible snapshots before effects;
-they are not discarded as kernel-derived status.
-Encapsulation on an eligible route or any of its nexthops rejects reconciliation
-before route, nftables or DNS updates. Unsupported forwarding semantics must not
-be silently stripped from a replayed route.
-Route or nexthop `to` attributes (`as to` destination rewrites) also reject,
-including null or malformed values, rather than losing the producer's rewrite.
-Cross-family `via` attributes on eligible routes or nexthops also reject the
-snapshot, including null or malformed attributes. ECMP replay supports at most
-60 nexthops per route. The maximal supported replay has eight arguments and
-28 netlink bytes per hop, leaving space for route attributes under both
-iproute2's 512-argument batch array and its 4096-byte netlink request. Larger groups reject before either
-routing table, policy rules, firewall or DNS state is changed; they are never
-truncated or partially appended. This replay limit applies only after complete
-direct-interface eligibility is established. Larger VPN/container-only or mixed
-groups remain omitted as a whole and do not deny direct readiness.
-Route-level `metrics` (such as path MTU, advertised MSS and congestion-control
-options) also reject an eligible snapshot before effects, for both single-path
-and ECMP routes. The ordinary route preference `metric` remains supported;
-unsupported path options are never silently dropped during replay.
-Eligible routes carrying `expires` also reject before any effects: copying a
-sampled remaining lifetime would make a route permanent or extend its expiration
-on every reconciliation. VPN/container-only and mixed paths remain omitted.
-Eligible snapshots carrying `ttl-propogate` (iproute2's JSON spelling of
-`ttl-propagate`) also reject before effects, including explicit `false`, null
-or malformed values. Replay cannot preserve that authored TTL/hop-limit policy;
-VPN/container-only and mixed routes remain omitted as a whole.
-This is a defensive snapshot boundary: Linux currently retains this attribute
-for MPLS routes, not ordinary IPv4/IPv6 routes. Controlled snapshots test its
-reconciliation refusal; native IP-route fixtures do not establish TTL coverage.
-Route or nexthop `flow` attributes (realms used by traffic-control classification)
-also reject an eligible snapshot before effects rather than losing that policy.
-An eligible route with a `tos` selector rejects before effects, preventing replay
-from widening the route's traffic match. IPv6's canonical `pref = "medium"`
-remains supported through the kernel default; non-default or malformed preference
-values reject instead of changing direct-uplink selection.
-Source-selector `from`/`src` fields also reject on eligible routes; the supported
-preferred-source field is `prefsrc`, which is distinct from those selectors.
-Referenced nexthop IDs (`nhid`) reject even when compatibility output expands
-their members: inline ECMP cannot preserve a resilient group's bucket policy.
-ECMP's canonical global scope remains supported; other explicit ECMP scopes
-reject rather than being rewritten to the inferred universe scope. Ordinary
-single-path scopes are retained and emitted explicitly. This includes global
-scope omitted by iproute2's JSON printer, which otherwise becomes inferred link
-scope during device-only IPv4 replay. Canonical global/link/host scopes are
-supported; unknown or malformed scopes reject before effects.
+Keep every eligible nexthop and its order/weights/onlink policy. Omit the
+whole route if any hop is ineligible; never rewrite forwarding by dropping hops.
+Accept kernel-derived reachability/offload flags such as `linkdown` without
+replay, but preserve authored `onlink`. Route and hop flags share a vocabulary.
 
-The selected `Route` now carries a typed `RouteScope` and serializes its canonical
-name, so a scope-only change invalidates the installed snapshot. Rust consumers
-that construct `Route` literals must supply this field when adopting 0.5.0.
+Once all hops qualify, reject the following before changing either routing
+table, policy rules, firewall or DNS:
 
-The projection retains destinations, eligible interfaces, gateway addresses,
-preferred sources, canonical scopes, ordinary metrics and complete inline hop order/weights/onlink
-policy. Route protocol and table identity belong to the owned target namespace;
-kernel reachability/offload flags are observed rather than authored replay
-policy. Lifetime countdowns and cache/statistics do not form the installed
-projection: current main-table presence is polled again at each reconciliation.
-NetworkManager IPv6 link-local DNS addresses retain their uplink scope. An
-authored scope must match that uplink; the same address on two uplinks remains
-two distinct upstreams.
+- Authored `pervasive`, unknown flags or malformed flag arrays; do not treat
+  them as kernel status.
+- Route or hop encapsulation, `to` (`as to` destination rewrite), cross-family
+  `via`, or `flow` (traffic-control realms). Null or malformed `to` and `via`
+  also fail.
+- ECMP over 60 hops: no truncation or partial append. At eight arguments and
+  28 netlink bytes per hop, the maximum leaves room for route attributes within
+  iproute2's 512-argument batch array and 4096-byte netlink request. Even larger
+  VPN/container-only or mixed groups remain omitted and don't block readiness.
+- Route-level `metrics` (path MTU, advertised MSS, congestion-control options)
+  on single-path or ECMP routes. Ordinary preference `metric` is supported.
+- `expires`: copying a sampled lifetime could make routes permanent or extend
+  expiration on every reconciliation.
+- `ttl-propogate` (iproute2 JSON for `ttl-propagate`), even explicit `false`,
+  null or malformed values: replay can't preserve authored TTL/hop-limit policy.
+  Linux currently retains this for MPLS, not ordinary IPv4/IPv6 routes. Controlled
+  snapshots test rejection; native IP-route fixtures do not establish TTL coverage.
+- `tos`, `from` or `src` selectors: replay would widen the match. Preferred
+  source `prefsrc` is not a selector and remains supported. IPv6's canonical
+  `pref = "medium"` uses the kernel default; reject non-default or malformed
+  preferences rather than changing uplink selection.
+- `nhid`, even when compatibility output expands members: inline ECMP loses
+  resilient bucket policy.
+- Unknown or malformed scopes, or explicit ECMP scopes other than canonical
+  global; never rewrite them to inferred universe. Emit canonical
+  global/link/host scopes explicitly for single-path routes, including global
+  omitted by iproute2 JSON (device-only IPv4 replay otherwise infers link).
+
+`Route` serializes typed `RouteScope` by canonical name, so scope changes alone
+invalidate installed snapshots. Supply it in Rust `Route` literals from 0.5.0.
+
+The projection keeps destinations, eligible interfaces, gateways, preferred
+sources, canonical scopes, ordinary metrics and full inline hop policy. The
+target namespace owns route protocol and table identity. Omit lifetime countdowns
+and cache/statistics; poll main-table presence each reconciliation.
+NetworkManager IPv6 link-local DNS retains uplink scope: authored scope must match,
+and identical addresses on different uplinks are distinct upstreams.
 
 ## Kernel ownership and upgrades
 
-The module reserves mark `0xca010000`, rule priorities 49/50, routing tables
-51821/51822, UDP DNS conntrack zone `0xca01`, and route protocol 242 **within those two tables**. Other routing
-owners must not use that namespace. Each table is inspected independently of
-policy-rule presence, for both address families. Untagged or differently tagged
-routes cause reconciliation to fail before any table flush. Flushes select only
-protocol 242. The observed owned IPv6 unreachable fallback is explicitly deleted
-from the inactive table first; iproute2 refuses to flush a default of that type
-at the maximum metric, even with a type selector. IPv4 routes use
-`add`; IPv6 routes use non-replacing `append` to
-retain same-prefix, same-metric siblings on distinct interfaces, including
-link-local routes. Neither operation replaces a concurrently inserted foreign
-route. The unreachable fallback uses `add`, and observed conflicts block the
-switch after installation too.
-The inactive complete snapshot is installed before moving the live rules.
+Reserve mark `0xca010000`, priorities 49/50, tables 51821/51822, UDP DNS conntrack
+zone `0xca01` and route protocol 242 **within those tables**. Other owners must stay
+out. Inspect each table in both families even without rules; untagged or
+differently tagged routes block reconciliation before any flush. Flush only
+protocol 242. First delete the observed owned IPv6 unreachable fallback from the
+inactive table: iproute2 cannot flush that maximum-metric default even by type.
+Use `add` for IPv4 and the fallback, non-replacing `append` for IPv6 to keep
+same-prefix, same-metric siblings on distinct interfaces, including link-local.
+Neither overwrites concurrent foreign inserts. Install the complete inactive
+snapshot before moving live rules; conflicts observed after installation also
+block the switch.
 
-UDP DNS interception assigns the reserved zone from the current socket before
-conntrack lookup. Resolver replies use that same zone only for the enrolled
-listener's exact source endpoints and DNS response bit; its upstream queries
-remain outside it. Replies to a client using source port 53 still enter the
-reply zone before the resolver's upstream-query exemption is considered.
-This separates retained direct DNS mappings from new desktop sockets reusing
-the same tuple, in either policy order. A foreign nonzero socket mark remains
-outside interception. Only TCP restores an output mark from conntrack, to retain
-passive listener handshakes; UDP output enrollment comes from the current socket.
-The DNS zone does not isolate every other UDP masquerade mapping. It is reserved
-for this module and must not be assigned by another raw-output zone owner.
+Assign the UDP DNS zone from the current socket before conntrack lookup.
+Resolver replies qualify only at the enrolled listener's exact source endpoints
+with the DNS response bit, even to client source port 53. Check replies before
+exempting upstream queries, which stay outside the zone. This separates retained
+direct DNS mappings from new desktop sockets reusing a tuple in either policy
+order. Foreign nonzero socket marks
+bypass interception. Only TCP restores output marks from conntrack for passive
+handshakes; UDP enrolls from the current socket. The zone doesn't isolate all
+other UDP masquerade mappings; no other raw-output owner may assign it.
 
-Earlier daemon versions installed untagged routes. They are not adopted or
-automatically deleted during an upgrade. Inspect their route/rule origin and
-perform an operator-authorized, namespace-scoped cleanup before starting this
-version. The daemon does not remove a foreign route merely because no rule
-currently refers to its table.
+Upgrades neither adopt nor delete older untagged routes. Inspect route/rule
+origin and perform operator-authorized namespace-scoped cleanup before starting
+this version. Never delete a foreign route just because no rule refers to its table.
 
 ## Resolver admission
 
-Ordinary readiness authenticates `direct-network-dns.service`'s native MainPID,
-process start time, exact unified-cgroup membership, currently enrolled cgroup
-inode and host network namespace. The main process must own unique listening
-socket inodes for all four endpoints:
+Normal readiness authenticates `direct-network-dns.service`'s native MainPID,
+start time, exact unified-cgroup membership, enrolled cgroup inode and host
+network namespace. MainPID must own unique listener inodes for all four endpoints:
 
 | Transport | Endpoint |
 | --- | --- |
@@ -134,92 +102,75 @@ socket inodes for all four endpoints:
 | TCP | `[::1]:5354` |
 | UDP | `[::1]:5354` |
 
-Wildcard bindings, IPv4-mapped competition, foreign or child-only ownership, missing sockets, duplicate
-listeners and observed identity movement deny admission. Two bracketed
-observations compare the required socket mapping; ordinary upstream socket
-activity does not have to remain static. This is an observation-bound startup
-barrier, not a promise that the resolver cannot exit after acknowledgement.
-Socket tables are streamed through a 4096-byte per-row bound, retaining only
-the required listener identity. Unrelated host sockets do not impose an aggregate
-table-size limit. The scan still reaches EOF to detect competing listeners and
-rejects malformed, oversized or unreadable evidence.
+Deny wildcard binds, competing IPv4-mapped sockets, foreign or child-only
+ownership, missing or duplicate listeners and changed identity. Two bracketed
+observations compare required socket mappings, not upstream activity. The startup
+barrier cannot prevent exit after acknowledgment. Stream tables to EOF to
+detect competitors; retain only required listener identities. Reject malformed,
+unreadable or over-4096-byte rows, with no aggregate limit on unrelated sockets.
 
-Systemd starts dnsmasq as the dedicated static `direct-network-dns` account and
-group, with no capabilities on its unprivileged port. The module emits an explicit empty
-`CapabilityBoundingSet=` directive; an empty Nix list would omit it and retain
-systemd's default capabilities. Admission resolves the trusted account at runtime
-and requires all four process UIDs to match its nonzero UID, all five capability
-sets to be empty, and `NoNewPrivs` to be set. Missing, malformed or duplicate
-credential fields deny admission. Credentials participate in both bracketed
-identity checks and reload-receipt equality; sharing the resolver UID does not
-substitute for MainPID-owned listener evidence.
+Systemd runs dnsmasq as the dedicated static `direct-network-dns` user and group,
+without capabilities on its unprivileged port. The module emits empty
+`CapabilityBoundingSet=` explicitly; an empty Nix list would keep systemd defaults.
+Admission resolves the trusted account at runtime: all four process UIDs must
+equal its nonzero UID, all five capability sets
+must be empty, and `NoNewPrivs` set. Missing, malformed or duplicate credentials
+deny admission. Compare credentials in both bracketed checks and reload receipts;
+the same UID cannot substitute for MainPID-owned listeners.
 
-Only the routing daemon has `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`, alongside
-`CAP_NET_ADMIN`, to inspect the cross-UID MainPID's FD links and host network
-namespace. Ptrace admission and reading the resolver-owned `0500` FD directory
-have separate checks, so both inspection capabilities are required. The resolver cannot
-read root-only host files, signal unrelated root processes, or write its root-owned
-`0755` runtime directory and `0644` servers file. Replacement-file permissions are
-explicit even after a restrictive umask or stale temporary file. Silent peers
-outside the allowed UID list are rejected before reading their requests.
+Only the routing daemon gets `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` alongside
+`CAP_NET_ADMIN`. Cross-UID MainPID FD-link and host namespace inspection requires
+both inspection capabilities: ptrace and the resolver's `0500` FD directory
+have separate checks. The resolver cannot read root-only host files, signal
+unrelated root processes or write the root-owned `0755` runtime directory and
+`0644` servers file. Set replacement permissions explicitly despite umask or
+stale staging files. Reject unauthorized UIDs before reading even silent peers.
 
-Servers-file installation invalidates the reload-dispatch receipt before any
-write. Failed dispatches remain pending and are retried even when the committed
-file is unchanged. A receipt binds exact bytes and the authenticated resolver
-process/socket generation; a resolver restart cannot inherit it. A successful
-HUP dispatch establishes signal delivery, **not asynchronous reload completion
-or upstream reachability**. The hosted VM gate separately verifies effective
-DNS answers and persistent application connections through transitions.
+Invalidate the reload-dispatch receipt before writing the servers file. Retry
+failed dispatches even if committed bytes match. Receipts bind exact bytes and
+authenticated process/socket generation, so restarts cannot inherit them. HUP
+confirms signal delivery, **not reload completion or upstream reachability**.
+The hosted VM separately checks effective DNS answers and persistent connections
+through transitions.
 
-The root-prefixed pre-start `ready --routes-only` barrier allows DNS bootstrap
-after route and cgroup reconciliation, before the unprivileged payload starts.
-Normal readiness still requires authenticated listeners
-and a current reload-dispatch receipt. Anchors want and order after DNS but use
-their readiness precheck for admission, preserving running workloads across
-resolver lifetime changes.
-Every configured system and Home Manager service also checks normal readiness
-on each start, after the final empty `ExecStartPre` reset and before its remaining
-pre-start commands. Authored resets still clear earlier hooks, but cannot erase
-admission. An already-active anchor
-cannot admit new workloads while DNS is unavailable. System-manager prechecks
-run only the narrow readiness client with systemd's `+` prefix so service UIDs
-need no additional user authorization. Established workloads remain running.
-System-manager admission is added after service submodules finish merging, so
-other modules' final command transformations (including writer-custody guards)
-remain intact. Merely importing those modules together does not enable either
-integration or create conflicting `serviceConfig.apply` declarations.
-Units using `RootDirectory` or `RootImage` retain the same inline readiness
-precheck. Admission denial is therefore a service execution failure governed by
-the workload's existing `Restart`, `StartLimitIntervalSec` and `StartLimitBurst`
-policy, including automatic recovery when DNS returns while that policy still
-permits retries. Exhausted payload start limits retain systemd's normal behavior;
-the module adds no independent restart or recovery loop. Existing pre/start/post
-commands retain their authored root policy, credentials and resource limits.
-A generated systemd drop-in, installed for both system and Home Manager units,
-appends read-only binds for the readiness package's
-individual runtime-closure paths and the host `/run/direct-network` directory.
-It preserves authored binds and does not expose the whole Nix store or change
-`RootDirectoryStartOnly`. Closure enumeration happens at build time, without
-import-from-derivation. Binding the directory rather than its socket inode lets
-each new precheck observe a recreated daemon socket.
-**Immutable roots must be prepared.** When control commands use the service root,
-create bind destinations with the correct file/directory type when constructing
-the root: `/run/direct-network` and each store path in the selected readiness
-package's runtime closure. Rebuild those targets when the package's closure
-changes. Arbitrary unprepared immutable images are not supported: a read-only
-root cannot receive missing mount points at service start, so namespace setup
-can fail before admission or authored hooks run. Writable roots may let systemd
-create missing destinations. The module does not modify images or move denial
-retries to a separate host-side dependency gate; both would change this contract.
-Separately, the service author can select systemd's
-`RootDirectoryStartOnly = true` (`"yes"` in a
-Home Manager unit). Readiness and all other control commands then run on the
-host, while `ExecStart` retains the image. The module honors that explicit policy
-and omits readiness binds, requiring no image modification. This setting also
-changes the root of authored pre/post/reload/stop hooks; select it only when
-those hooks are intended to use host paths. The module never enables it implicitly
-or uses it as a fallback for an unprepared image.
-Rooted user-manager units retain systemd's native prerequisites: unprivileged
-user namespaces for `RootDirectory`, and systemd's authorized mountfsd image
-mounting support for `RootImage`. The module supplies the readiness binds without
-changing those kernel, authorization or service namespace policies.
+Root-prefixed pre-start `ready --routes-only` bootstraps DNS after route and
+cgroup reconciliation, before the unprivileged payload. Normal readiness needs
+authenticated listeners and a current reload-dispatch receipt. Anchors want and
+order after DNS but admit through the precheck; resolver transitions leave
+running workloads intact.
+
+Every configured system and Home Manager service checks normal readiness on
+every start, after the last empty `ExecStartPre` reset and before remaining
+pre-start hooks. Resets clear earlier hooks, not admission; even active anchors
+cannot admit while DNS is down. System-manager prechecks give only the readiness
+client a `+` prefix, requiring no extra service UID authorization. Admission
+runs after submodule merges to preserve final command transformations
+such as writer-custody guards. Importing both modules neither enables them nor
+creates conflicting `serviceConfig.apply` declarations.
+
+`RootDirectory` and `RootImage` retain inline admission. Denial is an execution
+failure under existing `Restart`, `StartLimitIntervalSec` and `StartLimitBurst`
+policy: systemd recovers when DNS returns if retries remain, and handles
+exhaustion normally. There is no separate retry loop or host-side dependency
+gate. Existing pre/start/post commands keep their root policy, credentials and limits.
+
+A systemd drop-in for system and Home Manager units appends read-only binds for
+individual readiness closure paths and host `/run/direct-network`. It keeps
+authored binds and `RootDirectoryStartOnly` unchanged without exposing the whole
+Nix store. Enumerate the closure at build time without import-from-derivation.
+Bind the directory, not the socket inode, so new prechecks see recreated sockets.
+
+**Prepare immutable roots** when control commands use them: create the correct
+file/directory destination for `/run/direct-network` and every readiness closure
+store path at image construction; rebuild destinations when that closure changes.
+Unprepared read-only images are unsupported: absent mount points can fail namespace
+setup before admission or authored hooks. Systemd may create them in writable roots;
+the module does not modify images.
+
+With explicit `RootDirectoryStartOnly = true` (`"yes"` in Home Manager), readiness
+and other control commands run on the host while `ExecStart` uses the image.
+The module omits readiness binds; no image changes are needed. Select this only
+if authored pre/post/reload/stop hooks should use host paths; it is never implicit
+or a fallback. Rooted user-manager units still need unprivileged user namespaces for
+`RootDirectory` or authorized systemd mountfsd mounting for `RootImage`; readiness
+binds change no kernel, authorization or service namespace policy.
