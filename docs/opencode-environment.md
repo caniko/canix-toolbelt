@@ -1,10 +1,10 @@
 # OpenCode project environments
 
-Harbor owns the generic environment engine and plugin APIs in `harbor-llm`.
-Toolbelt owns the Canix-fork runtime patch, architecture-specific OOM policy,
-legacy capability aliases and the mixed-version preparation-lock transition.
-Consumers supply project membership, roots, backend endpoints and opt-in.
-Infernix owns model/provider configuration; this adapter does not serve models.
+Harbor's `harbor-llm` owns the generic engine and plugin APIs. Toolbelt owns the
+Canix-fork patch, architecture-specific OOM policy, legacy aliases and
+mixed-version lock transition. Consumers opt in and supply project membership,
+roots and backend endpoints. Infernix owns model/provider configuration; the
+adapter serves no models.
 
 ## V2 integration
 
@@ -23,39 +23,36 @@ canix-toolbelt.opencodeEnvironment = {
 };
 ```
 
-The module supplies immutable tool paths and a native V2 plugin entry.
-Its wrapper delegates to Harbor without implementing a second environment
-engine. Keep Harbor's direct OpenCode entrypoint disabled when using this
-integration so preparation is installed once.
+The module supplies immutable tool paths and a native V2 plugin entry. The
+wrapper delegates to Harbor; disable Harbor's direct OpenCode entrypoint to
+install preparation once.
 
-The wrapper uses the historical `harbor-canix-llm` preparation-lock directory
-under the private runtime directory (or the same home-cache fallback). This
-keeps old and new processes on identical persistent anchor inodes. Override
-`options.preparationLockDirectory` only after old holders have drained, or to
-use an already-shared explicit directory. Never delete anchors to release locks.
-Explicit consistency locks for declaration/lock promotion remain consumer data.
+The wrapper keeps the historical `harbor-canix-llm` preparation-lock directory
+under private runtime or the same home-cache fallback, so old and new processes
+share persistent anchor inodes. Override `options.preparationLockDirectory`
+only after old holders drain or to use an already-shared explicit directory.
+Never delete anchors to release locks. Explicit declaration/lock promotion
+consistency locks remain consumer data.
 
 ## Legacy runtime
 
-`lib.opencodeEnvironment.patchLegacy package` applies the downstream patch to
-the real OpenCode derivation. It implements Harbor's `harborLlm: 1` /
-`harborLlmReplace` contract, retains the previous handshake for mixed-version
-consumers, and restores the parent `OPENCODE_TOOL_OOM_SCORE_ADJ` after replacement.
-Both package capability markers are retained; wrappers must preserve them.
-The V2 Bash path is deliberately rejected after command permission checks.
+`lib.opencodeEnvironment.patchLegacy package` patches the real OpenCode
+derivation for Harbor's `harborLlm: 1` / `harborLlmReplace` contract, keeps
+the previous mixed-version handshake and restores the parent's
+`OPENCODE_TOOL_OOM_SCORE_ADJ` after replacement. Wrappers must preserve both
+retained capability markers. Permission checks precede rejection of V2 Bash.
 
-The patch targets the legacy Canix fork's `b79c099b61ed0e67b5020844367cb6c1ba61c1eb`
-`plugin/shell-environment.ts` API,
-not the current native V2 backend. Verify applicability against the exact
-selected legacy source before using it. Toolbelt does not select that source
-or silently patch a V2 executable.
+The patch targets the `plugin/shell-environment.ts` API in the legacy Canix fork at
+`b79c099b61ed0e67b5020844367cb6c1ba61c1eb`, not the native V2 backend. Check
+the exact selected legacy source before use. Toolbelt neither selects it nor
+silently patches V2.
 
 ```sh
 node runtime/opencode-environment/check-legacy.mjs /path/to/legacy-opencode-source
 node --test runtime/opencode-environment/*.test.mjs
 ```
 
-The legacy check works on temporary copies, checks applicability, verifies
-command permission ordering and replacement-branch ordering, and checks
-OOM preservation plus both capability handshakes. It makes no provider requests.
-Generic resolver, approval, isolation and lifecycle tests remain in Harbor.
+On temporary copies, the legacy check verifies applicability, command
+permission and replacement-branch ordering, OOM preservation and both
+capability handshakes. It makes no provider requests. Harbor keeps generic
+resolver, approval, isolation and lifecycle tests.
