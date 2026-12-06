@@ -1,33 +1,27 @@
 # Recoverable deployment units
 
-`nixosModules.recoverable-deployment` and
-`homeModules.recoverable-deployment` install the fixed owner-side units for the
-Fleetix deployment worker. Fleetix owns the Rust worker and its transaction
-state machine; toolbelt owns the service, timer, path and policy paths. Fleet
-inventory, allowed effects, trusted verifiers, health checks and application
-recovery remain consumer policy.
+`nixosModules.recoverable-deployment` and `homeModules.recoverable-deployment`
+install fixed owner-side service, timer and path units and policy paths. Fleetix
+owns the Rust worker and transaction state machine. Consumers own fleet
+inventory, allowed effects, trusted verifiers, health checks and application recovery.
 
-The worker is opt-in. Every deployment is disabled by default and adds no
-service, timer, path unit, state directory or assertion until `enable = true`.
-`package` has no default: until Fleetix publishes a package revision containing
-the `deployment-cli` feature, consumers must select an explicit package. There
-is no silent fallback to an older Fleetix package.
+Off by default: no units, state directories or assertions until `enable = true`.
+`package` has no default or older-package fallback. Explicitly select a package
+that supplies `fleetix-deploy`, which Fleetix builds with `deployment-cli`.
 
 ## CLI contract
 
-The installed policy is fixed at build time and passed as the only privileged
-input:
+The installed policy is the only privileged input, fixed at build time:
 
 ```text
 ${package}/bin/fleetix-deploy run --policy POLICY --request REQUEST
 ${package}/bin/fleetix-deploy recover --policy POLICY
 ```
 
-The request path is writable and untrusted. It can nominate a candidate, but it
-cannot supply commands, privilege, health checks, an admission verifier or an
-approval flag. The admission verifier and health command are mandatory and come
-only from the installed policy. A request that is unknown, malformed or not
-admitted fails closed.
+The writable, untrusted request can nominate a candidate, not supply commands,
+privilege, health checks, a verifier or approval. Only installed policy supplies
+the mandatory verifier and health command. Unknown, malformed or unadmitted
+requests fail closed.
 
 ## Policy schema
 
@@ -50,16 +44,14 @@ The rendered policy uses Fleetix's camelCase JSON schema:
 | `healthTimeoutSeconds` | `1..3600` |
 | `healthIntervalSeconds` | `1..3600` |
 
-The policy contains no self-declared approval field. Admission is a trusted
-verifier receipt bound to the plan, target, backend, candidate, observed
-previous generations, request digest and expiry. The policy is a world-readable
-store object: keep credentials in verifier- or health-owned files, never in
-command argv.
+Policy has no self-declared approval field. A trusted verifier receipt binds
+admission to the plan, target, backend, candidate, observed previous
+generations, request digest and expiry. The store policy is world-readable:
+keep credentials in verifier- or health-owned files, never in argv.
 
 NixOS fixes `profilePath = /nix/var/nix/profiles/system` and
 `currentSystemPath = /run/current-system`. Home Manager fixes both to
-`~/.local/state/nix/profiles/home-manager`, because the worker must observe the
-same profile it restores.
+`~/.local/state/nix/profiles/home-manager` so the worker observes what it restores.
 
 ## NixOS
 
@@ -73,30 +65,25 @@ services.recoverable-deployment.deployments.atlas = {
 };
 ```
 
-`myAdmissionPackage` and `myHealthPackage` are consumer-supplied, qualified
-packages, not permissive verifier stubs. Until Fleetix
-publishes a revision with `fleetix-deploy` and the `deployment-cli` feature,
-supply an explicitly built package; there is no old-package fallback.
+Supply qualified `myAdmissionPackage` and `myHealthPackage` packages, not
+permissive verifier stubs.
 
 Defaults:
 
-- state root: `/var/lib/fleetix/deployment/<name>`, created `0700` by
-  the owner-checking worker; the module never runs garbage collection, prunes old
-  policy/worker roots or removes the persistent state directory;
-- shared lock: `/run/lock/fleetix-deployment.lock`; set `lockPath` to the
-  Canix legacy lock when other activation frontends already use it;
-- command timeout: 30 seconds; health timeout: 30 seconds; health interval:
+- state root: `/var/lib/fleetix/deployment/<name>`; the worker checks ownership
+  and creates it `0700`. The module never garbage-collects, prunes old
+  policy/worker roots or removes persistent state;
+- lock: `/run/lock/fleetix-deployment.lock`; set `lockPath` to the Canix legacy
+  lock if other activation frontends use it;
+- command and health timeouts: 30 seconds each; health interval:
   5 seconds.
 
-The run service is a target-owned `Type=oneshot` process. It is not a terminal
-session and it is not restarted automatically. `KillMode=control-group` bounds
-the whole activation process tree. The service keeps the ordinary root
-environment needed for NixOS activation and Home Manager writes; this module
-does not apply sandboxing that would block `/etc`, `/run`, `/nix` or profile
-writes.
-NixOS workers are not restarted when their installed unit changes: the current
-transaction finishes under its retained policy and the next invocation uses the
-new unit.
+The target-owned run service is `Type=oneshot`, not a terminal session, with
+no automatic service restart. `KillMode=control-group` bounds the entire
+activation tree. It keeps the ordinary root environment for NixOS activation
+and Home Manager writes, without sandboxing that blocks `/etc`, `/run`, `/nix`
+or profile writes. Unit changes don't restart NixOS workers: the transaction
+finishes under its retained policy; the next invocation uses the new unit.
 
 `TimeoutStartSec` is
 
@@ -104,13 +91,11 @@ new unit.
 max(7200, 16 * commandTimeoutSeconds + 3 * healthTimeoutSeconds + 180)
 ```
 
-so the worker has room for trial activation, health checks, commit and several
-restoration command invocations. The floor preserves the original two-hour
-activation budget for default policies.
+to allow trial activation, health checks, commit and several restoration
+commands. The floor keeps the default two-hour activation budget.
 
-Deployment attribute names are lowercase alphanumeric/hyphen slugs, without a
-leading/trailing hyphen, and must not end in `-recover`, which is reserved for
-the recovery unit. The unit set for an enabled deployment named `atlas` is:
+Deployment names are lowercase alphanumeric/hyphen slugs: no leading/trailing
+hyphen or reserved `-recover` suffix. Enabled `atlas` units:
 
 - `recoverable-deployment-atlas.service` — run request;
 - `recoverable-deployment-atlas-recover.service` — recover unsettled
@@ -119,52 +104,48 @@ the recovery unit. The unit set for an enabled deployment named `atlas` is:
 - `recoverable-deployment-atlas.timer` — optional queued-request boot trigger;
 - `recoverable-deployment-atlas-recover.timer` — bounded periodic recovery.
 
-The path unit is installed by default and can be disabled with
-`watchRequest = false`. It observes changes rather than continuously restarting
-while a request exists. Queued requests are also considered at startup, gated by
-`ConditionPathExists`. Write requests atomically with a new attempt ID. The run
-service remains available for an explicit start; requests are never generated
-in the Nix store.
+The default path unit reacts to changes, not continued existence; disable it
+with `watchRequest = false`. `ConditionPathExists` gates queued requests at
+startup. Write requests atomically with a new attempt ID, never in the Nix
+store. You can still start the run service explicitly.
 
-Only activation-lock contention (worker exit 75) schedules an automatic run
-retry after 30 seconds. Recovery units accept 75 as a deferred scan, so expected
-contention during activation does not mark a service failed; the periodic timer
-retries recovery. Deferral does not certify restoration. Other recovery failures
-still fail the unit. Denied, invalid, unsafe or restored requests do not loop.
+Only activation-lock contention (exit 75) schedules a run retry after 30
+seconds. For recovery, 75 defers the scan without failing the unit or certifying
+restoration; the timer retries. Other recovery failures fail the unit. Denied,
+invalid, unsafe or restored requests do not loop.
 
-Recovery is installed independently of the deploying terminal. The run service
-has `OnFailure=recoverable-deployment-atlas-recover.service`, the recover
-service is triggered at boot by its timer after `OnBootSec=30s` and every
-`OnUnitInactiveSec=60s`. Queued requests have a separate boot-only timer when
-`watchRequest` is enabled. Neither NixOS worker is wanted by `multi-user.target`:
-the switcher starts active targets and would wait on its own activation oneshot.
-The timer exists because a boot or `OnFailure` attempt can lose activation-lock
-contention; the next inactive interval retries the same fixed-policy worker.
-The recover worker scans only unsettled journals, treats completed transactions
-as no-ops and does not perform root mutations beyond retaining its own log. The
-timer is a bounded oneshot trigger, not a long-running daemon.
+Recovery is independent of the terminal. The run service sets
+`OnFailure=recoverable-deployment-atlas-recover.service`; the recovery timer
+sets `OnBootSec=30s` and `OnUnitInactiveSec=60s`. After boot or `OnFailure`
+contention, the next interval retries the same fixed-policy worker. The timer
+triggers a bounded oneshot, not a daemon. Recovery skips completed transactions.
+For an unsettled transaction, it may reset the system profile and activate the
+previous generation.
 
-The worker creates missing private state and lock anchors, without chmodding
-existing directories or replacing shared anchors. Provision custom lock
-parents through their owning configuration. Never remove an anchor to resolve
-contention; every deployment frontend on the host must share the same anchor.
+With `watchRequest` enabled, queued requests get a separate boot-only timer.
+`multi-user.target` wants neither NixOS worker: the switcher starts active
+targets and would wait on its own activation oneshot.
+
+The worker creates missing private state and lock anchors without changing
+existing directory modes or replacing shared anchors. Provision custom lock
+parents in their owning configuration. Never remove an anchor to resolve
+contention; all host deployment frontends must share it.
 
 ## Activation without sudo
 
-For NixOS, explicitly name existing users on the same deployment policy:
+On NixOS, name existing users on the same deployment policy:
 
 ```nix
 services.recoverable-deployment.deployments.atlas.requestUsers = ["can"];
 ```
 
-With `requestUsers` set, omit a custom `requestPath`: the module provisions
-`/var/lib/fleetix-requests/atlas/request.json` in a root-owned, group-writable
-inbox for exactly those users. It requires the fixed request watcher. Group
-membership changes take effect in a new login session.
+With `requestUsers`, omit custom `requestPath` and keep the fixed watcher.
+The module provisions `/var/lib/fleetix-requests/atlas/request.json` in a
+root-owned, group-writable inbox for exactly those users. Membership changes
+apply at next login.
 
-An authorized user publishes a complete versioned Fleetix request atomically;
-the watcher starts the root worker automatically. For an already prepared
-`request.json`, these Nu-compatible commands need no sudo:
+Publish a complete versioned Fleetix request atomically; the watcher starts
+the root worker. With `request.json` prepared, run these Nu commands without sudo:
 
 ```nu
 let inbox = "/var/lib/fleetix-requests/atlas"
@@ -173,16 +154,15 @@ let pending = (^mktemp $"($inbox)/request.XXXXXXXX")
 ^mv -T $pending $"($inbox)/request.json"
 ```
 
-This grants **nomination**, not approval. The same installed admission command
-must approve the exact candidate and captured generations; the same health,
-retention and recovery rules apply. Users cannot change the policy, worker argv
-or private journal. Outsiders cannot write the inbox. No sudo/polkit rule or
-general `systemctl` activation permission is added. An empty `requestUsers`
-list grants nothing and preserves administrator-provisioned request paths.
+This grants **nomination**, not approval. The installed verifier must approve
+the exact candidate and captured generations; health, retention and recovery
+rules are unchanged. Users can't change policy, worker argv or private journal;
+outsiders can't write the inbox. The module adds no sudo/polkit rule or general
+`systemctl` activation rights. Empty `requestUsers` grants nothing and preserves
+administrator-provisioned request paths.
 
-Home Manager already runs as its owner without sudo: publish the same request
-to its configured home-directory inbox and let its user path unit start the
-fixed-policy user worker.
+Home Manager runs as its owner without sudo. Publish the same request in the
+configured home inbox; its path unit starts the fixed-policy user worker.
 
 ## Home Manager
 
@@ -196,12 +176,11 @@ services.recoverable-deployment.deployments.atlas = {
 };
 ```
 
-State and lock paths default below
-`~/.local/state/fleetix-deployment/`. The worker creates missing state directories
-with mode `0700` and refuses unsafe existing ownership or modes. No Home Manager
-activation hook chmods existing paths. The module asserts that state, lock and request paths
-stay inside the user's home directory; it never writes a root-owned path from a
-user activation.
+State and lock paths default under `~/.local/state/fleetix-deployment/`. The
+worker creates missing state directories at `0700` and rejects unsafe ownership
+or modes. Activation hooks don't chmod existing paths. The module asserts that
+state, lock and request paths stay inside the user's home; user activation
+never writes root-owned paths.
 
 User units use the systemd default target, not a graphical target:
 
@@ -213,17 +192,15 @@ User units use the systemd default target, not a graphical target:
 - `recoverable-deployment-atlas.path` is wanted by `paths.target` when
   `watchRequest = true`.
 
-The Home Manager backend is for standalone Home Manager profiles that observe
-`~/.local/state/nix/profiles/home-manager`. Do not enable it for an integrated
-Home Manager profile whose live profile is a NixOS-managed per-user profile; use
-the NixOS backend or a separately reviewed policy instead.
+Use this backend for standalone Home Manager profiles at
+`~/.local/state/nix/profiles/home-manager`. For integrated Home Manager with a
+NixOS-managed per-user live profile, use NixOS or a separately reviewed policy.
 
 ## Authority and safe eligibility
 
-This module installs units; it does not decide that a candidate is safe. The
-consumer's trusted admission verifier must inspect the actual candidate and
-approve only configuration-only effects that are compatible with the previous
-generation. At minimum it must verify:
+The module installs units; it does not decide that a candidate is safe. The consumer's trusted
+verifier must inspect the actual candidate and approve only configuration-only
+effects compatible with the previous generation. Verify at least:
 
 - the candidate's effects are configuration-only, with no acknowledged write
   loss and no unknown or consequential hooks;
@@ -233,23 +210,21 @@ generation. At minimum it must verify:
 - restoration targets are retained and observable, and the health command
   covers the deployed service and its dependencies.
 
-Generation rollback restores managed configuration, not arbitrary data. A
-backup is not permission to discard acknowledged writes. Database upgrades,
-destructive migrations, secret rotation and changes to the recovery or
-authorization substrate require a separate qualified maintenance path and must
-be refused by the verifier. Unknown effects and migrations are refused by
-default. If the observer or verifier is unavailable, admission stays closed.
+Rollback restores managed configuration, not arbitrary data. Backups don't
+authorize discarding acknowledged writes. The verifier must refuse database
+upgrades, destructive migrations, secret rotation and recovery or authorization
+substrate changes; use a separate qualified maintenance path. Reject unknown
+effects and migrations by default; fail closed if observer or verifier is unavailable.
 
-The module deliberately adds no passwordless sudo rule, polkit action, setuid
-helper, `User=`/`DynamicUser=` switch or caller-selected command. NixOS units run
-as root because activation needs root; Home Manager units run as the user.
-Privilege boundary changes are outside this module.
+The module adds no passwordless sudo rule, polkit action, setuid helper,
+`User=`/`DynamicUser=` switch or caller-selected command. NixOS activation runs
+as root; Home Manager runs as the user. Privilege changes are out of scope.
 
 ## Evaluation test
 
-`nixos-tests/recoverable-deployment-eval.nix` is a pure evaluation test. It uses
-dummy packages and shell stubs only to make command paths concrete; it never
-starts the worker, activates a system or writes host state. It covers:
+`nixos-tests/recoverable-deployment-eval.nix` only evaluates. Dummy packages and
+shell stubs supply command paths; it starts no worker, activates nothing and
+writes no host state. It covers:
 
 - disabled default and no units or directories;
 - mandatory explicit package, admission verifier and health command;
@@ -260,5 +235,5 @@ starts the worker, activates a system or writes host state. It covers:
 - the Home Manager activation, default-target user units and timer equivalents;
 - absence of sudo or polkit escalation.
 
-Wire it into the consumer's checks with the test's `{inputs, pkgs}` arguments.
-It is not a live-worker or live-activation qualification.
+Pass `{inputs, pkgs}` in consumer checks. This is not live-worker or
+live-activation qualification.

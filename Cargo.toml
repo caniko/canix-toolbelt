@@ -119,7 +119,7 @@ rnix = { version = "0.12", optional = true }
 rowan = { version = "0.15", optional = true }
 
 [target.'cfg(unix)'.dependencies]
-nix-manager-core = { version = "0.4.9", optional = true }
+nix-manager-core = { version = "0.4.11", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

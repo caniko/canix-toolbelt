@@ -6,79 +6,62 @@
 
 <!-- simit:badges:end -->
 
-The Rust library and standalone CLI candidate are documented in [RUST.md](RUST.md).
-They provide Cargo-native runtime-manifest loading and revision-bound PR review
-and merge operations; publication steps and verification evidence are tracked
-in [RELEASE.md](RELEASE.md).
+The [Rust library and standalone CLI](RUST.md) provide Cargo-native runtime-manifest loading and
+revision-bound PR review and merge. See [RELEASE.md](RELEASE.md) for publication and verification, [VISION.md](VISION.md) for scope.
 
-Reusable, host-agnostic Nix building blocks extracted from
-[caniko/canix](https://github.com/caniko/canix). The pieces here are the
-hyper-stable parts of that repo — modules and helpers that have low churn,
-no host/secret coupling, and are useful to other NixOS users.
+[caniko/canix](https://github.com/caniko/canix) modules and helpers without host/secret coupling:
 
-Two output families:
-
-- **`nixosModules.*`** — small, composable NixOS modules (CPU microcode, GPU
-  vendor stacks, EFI/btrfs/pipewire/fwupd defaults, boot-assessment, hardware
-  watchdog).
-- **`flakeModules.*`** — `flake-parts` modules for `treefmt-nix`, git-hooks,
-  host-output selection, and a generic ripgrep-based structure/boundary check.
-- **`lib.mk*Site` helpers** — reusable website plumbing for tools that publish
-  Zola sites, mdBook docs, combined static trees, and Codeberg Pages deploy
-  apps without carrying per-project copies.
+- **`nixosModules.*`** — CPU microcode, GPU stacks, EFI/btrfs/pipewire/fwupd defaults, boot-assessment and watchdog.
+- **`flakeModules.*`** — `flake-parts` modules for `treefmt-nix`, git-hooks, host-output selection and ripgrep structure/boundary checks.
+- **`lib.mk*Site` helpers** — share Zola, mdBook, combined trees and Codeberg Pages deployment across projects.
 
 ## Usage
 
 ### Evaluation and source checks
 
-`lib.mkEvalCheck { inherit pkgs; }` constructs a check from named
-`assertions` (`name`, `assertion`, `message`), with optional `runtimeScript`,
-`nativeBuildInputs`, and `resultMessage`. Failed assertions reject evaluation;
-successful checks retain `assertions.json` and `result` in their output.
+`lib.mkEvalCheck { inherit pkgs; }` checks named `assertions` (`name`, `assertion`, `message`),
+with optional `runtimeScript`, `nativeBuildInputs` and `resultMessage`. Failure rejects
+evaluation; successful outputs retain `assertions.json` and `result`.
 
-`flakeModules.structure-check` runs consumer-owned source rules. A match fails
-with the rule's message; invalid patterns and scanner errors also fail the check.
-Use each rule's `paths` and `globs` to scope scans and declare exceptions.
-`paths` must name directories within `src`; file paths are rejected because
-ripgrep would bypass glob and ignore filtering for explicit files. To select
-one file, use its parent directory in `paths` and its name in `globs`.
-Scans honor copied ignore files without requiring Git metadata. Only selected
-subtrees and their ancestor ignore files enter the check's source closure;
-ignore files in unrelated subtrees do not invalidate a scoped check.
-Glob precedence follows ripgrep: include globs can re-include ignored files.
-For multiple independently named source checks, call
+`flakeModules.structure-check` fails on matches (with the consumer rule's message), invalid patterns
+or scanner errors. Scope scans and exceptions with `paths` and `globs`.
+`paths` accepts directories within `src` only: explicit files bypass ripgrep filtering.
+For one file, put its parent in `paths` and its name in `globs`.
+
+Scans honor copied ignore files without Git metadata; include globs can override them.
+Only selected subtrees and ancestor ignore files affect the closure. For independent names, use the module's constructor:
 `lib.mkStructureCheck { inherit pkgs; } { name = "..."; src = ./.; rules = [...]; }`.
-The flake module delegates to this same constructor.
 
 ### Hosted evidence custody
 
-The Simit-generated `producer-custody.yaml` observes completed, original
-attempt-1 `CI` and grouped `Nix installable builds` runs through `workflow_run`
-from the default branch, without a waiting runner. It retains provider logs,
-job metadata, executed workflow files and required artifacts, and reports
-`simit/producer-custody/<event>/<target>` on the source head. Pull requests are
-qualified by their `pull_request` runs; pushes run only on `trunk`. Enrollment
-lives in `[ci.custody]` of `simit.toml`, and
-`tests/producer_custody_enrollment.rs` keeps it complete. It never reruns a
-producer.
-Custody does not establish complete test coverage, zero skips or architecture
-execution; those still require independent inspection of the retained results.
-Failed pinentry integration cases print disposable fixture pane and process
-state before cleanup, preserving their original assertions and deadlines.
+Simit's `producer-custody.yaml` observes completed original attempt-1 `CI` and grouped
+`Nix installable builds` via default-branch `workflow_run`, without a waiting runner or reruns.
+It retains provider logs, job metadata, executed workflows and required artifacts, and reports
+`simit/producer-custody/<event>/<target>` on the source head. PRs qualify via `pull_request`; pushes run only on `trunk`.
+`tests/producer_custody_enrollment.rs` checks completeness of `[ci.custody]` in `simit.toml`.
+Custody proves neither coverage, zero skips nor architecture execution. Independently inspect
+retained results; see [source-bound qualification](docs/qualification.md). Failed pinentry
+integration tests print disposable fixture pane and process state before cleanup; assertions and deadlines stay unchanged.
 
 ### Live executor admission
 
-`nixosModules.executor-admission` binds independently enabled workers to live
-toolbelt profiles and registers their admission files as activation artifacts.
-Detaching a profile closes new admission without changing worker units or their
-restart triggers. See [executor admission](docs/executor-admission.md).
+`nixosModules.executor-admission` binds independently enabled workers to live profiles and
+registers admission files as activation artifacts. Detach to block new admission without changing
+units or restart triggers. See [executor admission](docs/executor-admission.md).
+
+### Recoverable deployment
+
+The [recoverable deployment units](docs/recoverable-deployment.md) run Fleetix's worker on NixOS and Home Manager.
+
+### Direct networking
+
+See the [direct-network overview](DIRECT_NETWORK.md) and [ownership and readiness contract](docs/direct-network.md).
 
 ### DNS reconciliation, ACME, and DDNS
 
-Import `nixosModules.dns-octodns` and pass the flake `inputs` as a NixOS
-special argument. Set `canix-toolbelt.dns.enable` for octoDNS reconciliation
-and `canix-toolbelt.dns.ddns.enable` for periodic address updates. DDNS can
-also be enabled on its own via `nixosModules.dns-ddns`. For example:
+Import `nixosModules.dns-octodns` with flake `inputs` as a NixOS special argument.
+Enable `canix-toolbelt.dns.enable` for reconciliation and `canix-toolbelt.dns.ddns.enable`
+for periodic updates, or use `nixosModules.dns-ddns` for DDNS alone:
 
 ```nix
 { config, ... }:
@@ -110,56 +93,46 @@ also be enabled on its own via `nixosModules.dns-ddns`. For example:
 }
 ```
 
-Keep DDNS addresses out of octoDNS with `exclude` (both A and AAAA for
-deSEC, which clears omitted families). Hetzner needs an existing RRset;
-Bunny needs one existing record per selected family. Gcore replaces the
-selected RRset. The upstream Cloudflare DDNS service uses one credential
-per machine.
+Use `exclude` for DDNS addresses: both A and AAAA on deSEC, which clears omitted families.
+Hetzner needs an existing RRset; Bunny needs an existing record per selected family.
+Gcore replaces the selected RRset. Upstream Cloudflare DDNS uses one credential per machine.
 
-`migrateTo` adds a second octoDNS target; ACME and `stalwartDnsFor` still use
-the authoritative `provider`. Migrations and non-Cloudflare octoDNS zones
-require a DNS-manager input exposing `generate.sync` and provider Python
-packages from nixpkgs or DNS-manager. Cloudflare-only, single-target
-configurations also work with the older pin. `dns-octodns-cloudflare`,
-`cloudflareToken`, and the local `octodns-sync-cloudflare` launcher remain
-available for existing consumers.
+`migrateTo` adds an octoDNS target; ACME and `stalwartDnsFor` keep the authoritative `provider`.
+Migrations and non-Cloudflare zones require DNS-manager `generate.sync` plus provider Python packages
+from nixpkgs or DNS-manager. Single-target Cloudflare also works with the older pin.
+`dns-octodns-cloudflare`, `cloudflareToken` and local `octodns-sync-cloudflare` remain available.
 
 ### Hardware-key pinentry
 
-`homeModules.pinentry` selects an origin-relative Zellij popup, Qt, or the
-requesting terminal for GPG and rage/age-plugin PIN requests. Packaged callers
-use `lib.pinentry.mkPackages` or `lib.pinentry.mkRage`; see
-[hardware-key pinentry](docs/pinentry.md) for integration and routing details.
+`homeModules.pinentry` routes GPG and rage/age-plugin PIN requests to an
+origin-relative Zellij popup, Qt or the requesting terminal. Packages use
+`lib.pinentry.mkPackages` or `lib.pinentry.mkRage`; see [hardware-key pinentry](docs/pinentry.md).
 
 ### OpenCode Claude subscriptions
 
-`homeModules.opencode-claude` wires the native V2 plugin, optionally through Jev, to a
-per-user Meridian service, using Fleetix-declared loopback endpoints. See
-[Claude subscription integration](docs/opencode-claude.md) for configuration,
-login and lifecycle details.
+`homeModules.opencode-claude` connects the native V2 plugin to per-user Meridian on Fleetix-declared loopback, optionally via Jev.
+[Claude subscription integration](docs/opencode-claude.md) covers setup, login and lifecycle.
+
+### Desktop and agent integration
+
+[Default-browser connections](docs/browser-connection.md), [OpenCode project environments](docs/opencode-environment.md)
+and [Headroom coding-agent adapters](docs/headroom.md).
 
 ### GPU routing
 
-Fleetix owns the typed Pkl GPU contract and Nix projections. Supply
-`gpuRoutes = fleetix.lib.gpu.routes host.gpu` as a special argument, or use
-the legacy `gpuMedia`/`gpuRender` arguments. Integrated Home Manager inherits
-NixOS routes; standalone Home Manager uses topology defaults. Explicit Home
-Manager route settings override either.
+Fleetix owns the typed Pkl GPU contract and Nix projections. Pass `gpuRoutes = fleetix.lib.gpu.routes host.gpu`
+as a special argument or use legacy `gpuMedia`/`gpuRender`. Integrated Home Manager inherits NixOS
+routes; standalone uses topology defaults. Explicit Home Manager settings override either.
 
-Import `homeModules.modde-gpu` alongside modde's Home Manager module. The
-adapter supplies `programs.modde.gpu.renderNode` as a default. Explicit
-application settings and saved installation choices take precedence. An
-enabled route requires a stable `/dev/dri/by-path/pci-...-render` alias and a
-modde module that supports GPU routing. modde validates the live device at
-launch; proprietary NVIDIA routing uses explicit launch environment settings.
+Import `homeModules.modde-gpu` with modde's Home Manager module to default `programs.modde.gpu.renderNode`;
+explicit settings and saved choices win. Enabled routes need a stable `/dev/dri/by-path/pci-...-render`
+alias and routing-aware modde module. modde checks the live device at launch; proprietary NVIDIA
+uses explicit launch environment settings.
 
-Rendering, media and compute remain independent roles. Browser wrappers read
-the resolved `canix-toolbelt.gpuMedia` route. Import `homeModules.gpu-media`
-alongside media adapters. `homeModules.mpv-gpu` supplies default
-`hwdec`/`vaapi-device` settings with copy-mode decoding, preserves automatic
-presentation selection, and uses `nvdec-copy` for NVIDIA without a VA-API
-device. Explicit mpv settings override those defaults. Missing routes stay
-disabled; no adapter globally sets `DRI_PRIME`.
+Render, media and compute are independent. Browser wrappers use resolved `canix-toolbelt.gpuMedia`. Import
+`homeModules.gpu-media` with media adapters. `homeModules.mpv-gpu` supplies `hwdec`/`vaapi-device` defaults with copy-mode
+decoding and automatic presentation (`nvdec-copy` on NVIDIA without VA-API). Explicit mpv settings win;
+missing routes stay disabled. No adapter sets global `DRI_PRIME`.
 
 ### Module composition
 
@@ -185,9 +158,7 @@ disabled; no adapter globally sets `DRI_PRIME`.
 
 ### Cloud-host configurator
 
-`nixosModules.cloud-host` composes a complete small NixOS guest using Disko and
-NetworkManager. Enable it explicitly and supply the disk, firmware, network
-selector, state version and operator public keys:
+Opt into `nixosModules.cloud-host` for a small Disko/NetworkManager NixOS guest; supply disk, firmware, network selector, state version and operator public keys:
 
 ```nix
 {
@@ -209,16 +180,12 @@ selector, state version and operator public keys:
 }
 ```
 
-Use the existing `nixpkgs.lib.nixosSystem` or your fleet's configuration builder;
-the module does not introduce another host registry. The normal NixOS options
-remain the interface for extra accounts, packages, services, and secret managers.
-The exported module imports its pinned Disko module. When composing with a fleet
-that already imports Disko, make `inputs.canix-toolbelt.inputs.disko.follows = "disko"`
-so both use the same module identity.
+Use `nixpkgs.lib.nixosSystem` or your fleet builder, no second registry. NixOS options handle accounts,
+packages, services and secret managers. If your fleet imports Disko, share the pinned module identity:
+`inputs.canix-toolbelt.inputs.disko.follows = "disko"`.
 
-Firmware is required: `uefi` selects systemd-boot with a 512 MiB FAT ESP;
-`bios` selects GRUB with a GPT BIOS boot partition. BIOS is x86_64 only; UEFI
-supports x86_64 and aarch64. Both use Btrfs with `compress=zstd:3` and `noatime`:
+Choose firmware: `uefi` uses systemd-boot and a 512 MiB FAT ESP (x86_64 or aarch64);
+`bios` uses GRUB and a GPT BIOS boot partition (x86_64 only). Both use Btrfs with `compress=zstd:3` and `noatime`:
 
 | Subvolume | Mount | Recovery boundary |
 | --- | --- | --- |
@@ -229,37 +196,25 @@ supports x86_64 and aarch64. Both use Btrfs with `compress=zstd:3` and `noatime`
 | `@identity` | `/etc/ssh` | SSH host identity retained across root recovery |
 | `@snapshots` | `/.snapshots` | Root-only Snapper snapshots, root-readable |
 
-Weekly scrubbing covers the shared filesystem once, limited to 32 MiB/s. Daily
-root snapshots retain seven daily entries; numbered cleanup keeps five ordinary
-and five important snapshots, subject to Snapper's minimum age. Configure
-`storage.snapshots.*` and `storage.compressionLevel` as needed. These are count
-limits, not byte quotas or backups. Service state requires application-aware
-backup; keep persistent WireGuard keys under `/var/lib`, or regenerate runtime
-secrets with the fleet secret manager.
+The shared filesystem scrubs once weekly at up to 32 MiB/s. Snapper keeps seven daily root snapshots
+and five ordinary plus five important numbered snapshots, subject to minimum age. Tune `storage.snapshots.*`
+and `storage.compressionLevel`. Counts aren't quotas or backups. Use application-aware backups for service state;
+keep WireGuard keys in `/var/lib` or regenerate runtime secrets with the fleet secret manager.
 
-Use NixOS generation rollback for deployments. For filesystem recovery, retain
-the corresponding Nix closure with a GC root before the checkpoint, recover the
-required root files, and activate the matching generation. Disko mounts `@root`
-explicitly: `snapper rollback` changing the filesystem's default subvolume is not
-a boot-selection mechanism here. Whole-root replacement requires an offline
-recovery procedure and a writable snapshot restored as `@root`; identities and
-service state stay on their separate subvolumes. Disko partitioning is an explicit
-installation operation, never an activation action. Reinstalling onto the same
-disk is destructive.
+Roll back deployments by NixOS generation. For filesystem recovery, GC-root the matching Nix closure
+before the checkpoint, restore root files, then activate that generation. Disko mounts `@root` explicitly:
+`snapper rollback` changes the default subvolume, not the boot root. To replace the root, restore a writable
+snapshot as `@root` offline; identity and state stay separate. Disko partitions at explicit install,
+never activation. Reinstalling on the same disk destroys data.
 
-The profile keeps `/tmp`, `/var/tmp`, `/home`, `/srv` and `/var` as ordinary
-directories unless explicitly mounted separately. This overrides systemd's
-implicit nested-subvolume creation: Btrfs root snapshots otherwise leave
-unwritable placeholders for those subvolumes, preventing services with
-`PrivateTmp` from starting after recovery. Add further subvolumes only with an
-explicit mount and recovery policy.
+Unless separately mounted, `/tmp`, `/var/tmp`, `/home`, `/srv` and `/var` stay ordinary directories.
+This stops systemd creating nested subvolumes whose unwritable Btrfs snapshot placeholders
+would break `PrivateTmp` services after recovery. Add subvolumes only with explicit mount and recovery policies.
 
-`platform = "qemu"` supplies virtio drivers and the QEMU guest agent. `custom`
-leaves additional drivers to the platform module. Neither setting selects a cloud
-vendor. Provider selection must still verify actual firmware, disk/NIC identity,
-serial-console/recovery behavior and addressing requirements.
+`platform = "qemu"` adds virtio and the QEMU guest agent; `custom` leaves drivers to the platform module.
+Neither chooses a vendor. Verify firmware, disk/NIC identity, serial-console/recovery and addressing with the provider.
 
-IPv4 defaults to DHCP; IPv6 defaults to disabled. Static/routed providers can use:
+IPv4 defaults to DHCP; IPv6 is disabled by default. Static/routed example:
 
 ```nix
 canix-toolbelt.cloudHost.network.ipv4 = {
@@ -271,52 +226,34 @@ canix-toolbelt.cloudHost.network.ipv4 = {
 };
 ```
 
-IPv6 uses the same fields, with IPv6 literals. Manual addressing requires
-addresses, gateway and DNS. A `/32` or `/128` routed uplink can mark its gateway
-on-link explicitly. NetworkManager is the sole runtime manager and does not
-create automatic competing DHCP profiles. Test provider reachability before
-enrollment; syntactically valid addresses are not proof of working routing.
+IPv6 uses the same fields with IPv6 literals. Manual addressing needs addresses, gateway and DNS;
+routed `/32` or `/128` gateways can be on-link. NetworkManager alone manages runtime networking,
+without competing DHCP profiles. Test reachability before enrollment; valid syntax doesn't prove routing.
 
-SSH is key-only, including root administration before any VPN is established.
-The module opens only its administrative port; service roles add their own
-listeners. When forwarding public Git SSH on port 22, choose a different
-administrative port. Bootstrap host-key verification, installed-key enrollment,
-secret rekeying and cloud-firewall restrictions belong to the installer/fleet
-integration. This module does not perform those operations.
+SSH is key-only, including root before VPN setup. The module opens only the admin port; roles add listeners.
+Forwarding public Git SSH on port 22 requires another admin port. The installer/fleet owns bootstrap host-key
+verification, installed-key enrollment, secret rekeying and cloud firewall restrictions.
 
-Small-host defaults are zero local build jobs, 256/1024 MiB Nix GC watermarks,
-128 MiB persistent journal budget, five boot-menu generations, and weekly
-age-based GC after 30 days. `resources.*` configures those sizes and local build
-jobs. Boot-menu limits do not protect generations from GC; retain any required
-rollback closure through the deployment system's GC roots. Supply the build-host
-and private-cache policy from the fleet rather than putting credentials here.
+Defaults: zero local build jobs, 256/1024 MiB Nix GC watermarks, 128 MiB persistent journal,
+five boot-menu generations and weekly GC after 30 days. Tune sizes and jobs with `resources.*`.
+Menu limits don't protect against GC; retain rollback closures with deployment GC roots.
+Get build-host and private-cache policy from the fleet; don't put credentials here.
 
-Checks:
+- `cloud-host-eval` forces full UEFI, BIOS, ARM UEFI, MAC-matched and routed static NixOS derivations; it tests disabled behavior and invalid input.
+- `cloud-host-install-bios` / `cloud-host-install-uefi` use Disko to partition empty virtual
+  disks, boot, reactivate and reboot. They check Btrfs mounts, retained host keys/service state,
+  root-file recovery, numbered cleanup and specialisation rollback with a persistent GC root.
+  After offline whole-root restore, they check writable directories, startup, activation and
+  retained identity/state. With the shared store read-only, writable `@nix` holds the full closure through unreferenced-path GC and retained-content verification.
 
-- `cloud-host-eval` forces full UEFI, BIOS, ARM UEFI, MAC-matched and routed
-  static NixOS system derivations, and checks disabled behavior and invalid input.
-- `cloud-host-install-bios` / `cloud-host-install-uefi` use Disko's installation
-  test to partition empty virtual disks, boot, repeat activation and reboot while
-  checking Btrfs mounts, retained host keys/service state, root-file recovery,
-  numbered snapshot cleanup and NixOS specialisation rollback with a persistent
-  GC root. They also restore the whole root offline, then check writable
-  directories, service startup, activation and retained identity/state. The
-  runner's shared store is read-only; a separate writable store on `@nix` holds
-  the full system closure while an unreferenced path is collected and retained
-  contents are verified. Provider operation, tunnel access and key enrollment
-  have separate gates.
-
-These checks must pass before consumption. Canix operators evaluate through
-`canix repo eval` and opt into VM realization with
+Before use, require these checks. Canix runs `canix repo eval` and opts into VMs with
 `canix cache binary build .#checks.x86_64-linux.cloud-host-install-uefi --include-tests --no-push`.
-Use the analogous BIOS check. Provider-backed deployment is a separate gate.
+Use the analogous BIOS check. Provider-backed deployment, tunnel access and key enrollment have separate gates.
 
 ### Public edge role
 
-`nixosModules.public-edge` adds an optional gateway role to a cloud host or any
-other NixOS machine. `nixosModules.edge-transport` is also available separately
-for home peers. It uses a dedicated kernel WireGuard interface with exact peer
-`/32` routes; public client prefixes and default routes are never installed.
+`nixosModules.public-edge` adds an optional NixOS gateway; home peers can import `nixosModules.edge-transport` separately.
+Its dedicated kernel WireGuard interface installs exact peer `/32` routes, never public client prefixes or defaults.
 
 ```nix
 {
@@ -349,57 +286,38 @@ for home peers. It uses a dedicated kernel WireGuard interface with exact peer
 }
 ```
 
-The addresses above are documentation examples. Home imports `edge-transport`,
-uses its own runtime private key, and sets the edge peer's `endpoint` to the
-stable public IP/port with `keepaliveSeconds = 25`. Open only the required
-origin ports on `wg-edge`. Endpoint DNS must not depend on the service being
-forwarded. Supply certificates through `services.caddy.certificates` or issuer
-policies through `services.caddy.tlsPolicies` under `canix-toolbelt`; provision
-zone-scoped DNS-01 credentials at runtime when pre-cutover issuance needs them.
+Example addresses only. Home imports `edge-transport` with its runtime private key, `endpoint` at the edge's
+stable public IP/port and `keepaliveSeconds = 25`. Open only required origin ports on `wg-edge`; endpoint DNS
+must not depend on the forwarded service. Under `canix-toolbelt`, use `services.caddy.certificates` or
+`services.caddy.tlsPolicies`, with runtime zone-scoped DNS-01 credentials if pre-cutover issuance needs them.
 
-Public HTTPS offers HTTP/1.1, HTTP/2 and HTTP/3 with TLS early data disabled.
-`http.<hostname>.originProtocols` independently selects verified upstream HTTPS
-versions (default HTTP/1.1 + HTTP/2; HTTP/3 requires `["3"]`). Upstream addresses
-must be enrolled tunnel peers. Host is preserved independently of TLS SNI. Active
-health checks require a `200` response on `healthPath` (default `/`). Configure a
-suitable unauthenticated health path for sites whose main page redirects or
-requires login.
+Public HTTPS: HTTP/1.1, HTTP/2 and HTTP/3, no TLS early data. `http.<hostname>.originProtocols` selects
+verified upstream HTTPS independently (default HTTP/1.1 + HTTP/2; HTTP/3 needs `["3"]`). Upstreams must be
+enrolled peers. The edge preserves Host independently of TLS SNI. Active health checks need `200` on `healthPath` (default `/`);
+use an unauthenticated path if the main page redirects or requires login.
 
-The edge replaces forwarding identity. Each home ingress/relay must separately
-restrict source admission with `caddy.servers.<name>.cidrAllowlist` and specify
-`trustedProxies` for strict right-to-left `X-Forwarded-For` parsing. Include known
-earlier proxy hops when the relay receives a forwarded chain; never trust every
-address merely because it is on a private subnet.
+The edge replaces forwarding identity. Each home ingress/relay must set `caddy.servers.<name>.cidrAllowlist`
+for source admission and `trustedProxies` for strict right-to-left `X-Forwarded-For` parsing. Include known
+earlier proxy hops for forwarded chains; never trust an entire subnet just because it's private.
 
-TCP uses HAProxy without TLS termination. Set `proxyProtocol = "v1"` only on an
-origin listener configured to accept PROXY v1 from the edge's exact tunnel IP.
-This supplies connection metadata, not application authentication. UDP forwarding
-uses connection-scoped DNAT/SNAT and exact public-interface/address/port matches;
-the origin sees the edge tunnel IP. Application QUIC/WebTransport stays with the
-application on its own UDP port. Caddy's HTTP/3 listener does not substitute for
-WebTransport support in an application.
+HAProxy handles TCP without TLS termination. Set `proxyProtocol = "v1"` only where the origin accepts PROXY v1
+from the edge's exact tunnel IP: metadata, not authentication. UDP uses connection-scoped DNAT/SNAT with
+exact public-interface/address/port matches; origins see the edge tunnel IP.
+Application QUIC/WebTransport needs its own UDP port; Caddy's HTTP/3 listener does not provide it.
 
-`checks.<system>.public-edge-eval` checks composition and rejects conflicting
-ports, unenrolled destinations and invalid protocol combinations, then validates
-the rendered Caddy and HAProxy configurations. The x86_64 `public-edge` VM test
-exercises the packet path, including header spoofing, protocol fallback, large
-transfers and the application-owned WebTransport fixture. It does not certify a
-cloud provider, Stalwart, a browser's WebTransport implementation, or paid transit
-capacity. See Canix's public-edge design for the enrollment and publication gates.
+`checks.<system>.public-edge-eval` checks composition, rejects port conflicts, unenrolled destinations
+and invalid protocol combinations, then validates rendered Caddy and HAProxy configs. The x86_64
+`public-edge` VM covers the packet path, header spoofing, protocol fallback, large transfers and the
+application-owned WebTransport fixture, not provider, Stalwart, browser WebTransport or paid transit certification.
+See Canix's public-edge design for enrollment and publication gates.
 
 ### Caddy service registry auth policies
 
-`canix-toolbelt.services.httpSites.<site>.routes[].authPolicy` names a provider
-in `canix-toolbelt.services.caddy.authProviders`. A provider without `type`
-(the default) is a [caddy-security](https://github.com/greenpau/caddy-security)
-identity provider and portal.
-
-A provider with `type = "forwardAuth"` instead renders Caddy's
-[`forward_auth`](https://caddyserver.com/docs/caddyfile/directives/forward_auth)
-semantics: the route first proxies the request to the provider as
-`GET <uri>` with `X-Forwarded-Method` and `X-Forwarded-Uri`, and only a 2xx
-response lets the request continue to the route's own handlers. Any other
-status is returned to the client unchanged, so protected routes fail closed.
+`canix-toolbelt.services.httpSites.<site>.routes[].authPolicy` selects from `canix-toolbelt.services.caddy.authProviders`.
+Omitting `type` defaults to a [caddy-security](https://github.com/greenpau/caddy-security) identity provider and portal.
+`type = "forwardAuth"` uses Caddy [`forward_auth`](https://caddyserver.com/docs/caddyfile/directives/forward_auth):
+proxy `GET <uri>` with `X-Forwarded-Method` and `X-Forwarded-Uri` before the route
+handlers. Only 2xx proceeds; other statuses return unchanged, failing closed.
 
 ```nix
 canix-toolbelt.services.caddy.authProviders.oauth2-proxy = {
@@ -412,27 +330,20 @@ canix-toolbelt.services.caddy.authProviders.oauth2-proxy = {
 };
 ```
 
-`endpoint` must name an HTTP endpoint in the service registry; its
-loopback/relay/VPN address selects the dial target exactly as a proxy action
-does. Forward-auth providers never inject the caddy-security plugin or app
-config. `streamReauth` additionally renders the third-party
-[`stream_reauth`](https://github.com/caniko/caddy-stream-reauth) handler before
-`reverse_proxy`, re-checking a hijacked WebSocket connection while it is open;
-consumers pin `github.com/caniko/caddy-stream-reauth` in
-`canix-toolbelt.services.caddy.plugins` (and its `pluginsHash`) themselves.
-
-`stripUpstreamCookies` defaults to `[]`. It removes the listed cookie names
-only from requests sent to the application proxy. Forward auth and stream
-reauthentication still receive the original cookies.
+`endpoint` must name a registry HTTP endpoint; its loopback/relay/VPN address selects the dial target as in a
+proxy action. Forward auth injects no caddy-security plugin or app config.
+`streamReauth` inserts third-party [`stream_reauth`](https://github.com/caniko/caddy-stream-reauth)
+before `reverse_proxy` to recheck open hijacked WebSockets. Pin
+`github.com/caniko/caddy-stream-reauth` in `canix-toolbelt.services.caddy.plugins` and set `pluginsHash` yourself.
+`stripUpstreamCookies` defaults to `[]`; it strips named cookies only from requests sent to the application proxy.
+Forward auth and stream reauthentication receive the originals.
 
 ### GPU compute requests
 
-`lib.gpu.normalize` and `lib.gpu.forHost` expose an optional `compute` record:
-`{ dgpu = "intel"; compute.backend = "oneapi"; }` normalizes to a primary Intel
-GPU with `compute.backend = "oneapi"`. Requests are validated against the
-primary GPU (dGPU, otherwise iGPU): Intel/oneAPI, AMD/ROCm, NVIDIA/CUDA.
-Absent or null declarations normalize to `compute = null` and do not opt into
-acceleration. Consumers own package sources and runtime device selection.
+`lib.gpu.normalize` and `lib.gpu.forHost` expose optional `compute`.
+`{ dgpu = "intel"; compute.backend = "oneapi"; }` selects Intel with `compute.backend = "oneapi"`.
+Requests are validated against the primary GPU (dGPU, else iGPU): Intel/oneAPI, AMD/ROCm, NVIDIA/CUDA.
+Absent or null becomes `compute = null` (does not opt into acceleration). Consumers choose package sources and runtime devices.
 
 ### Dev-stack flake-parts module
 
@@ -494,11 +405,8 @@ acceleration. Consumers own package sources and runtime device selection.
 
 ### Host-output selection
 
-`flakeModules.host-selection` provides one flake-level policy for projects
-that derive several outputs from the same host registry. Hosts omitted from
-the policy stay enabled; setting a host to `enable = false` lets consumers
-filter their NixOS, Home Manager, and installer outputs while retaining the
-host in inventory data such as topology and SSH records.
+`flakeModules.host-selection` shares flake policy across outputs from one host registry. Omitted hosts stay
+enabled; `enable = false` lets consumers filter NixOS, Home Manager and installer outputs without removing hosts from topology or SSH inventory.
 
 ```nix
 {
@@ -510,12 +418,8 @@ host in inventory data such as topology and SSH records.
 
 ### Site helpers
 
-The site helpers build plain static directories that can be reused by any
-static host. Pages deployment is owned by Plinth's `mkDeployPagesApp`.
-
-`lib.mkZolaSite` builds a Zola source tree. `dataFiles` copies generated or
-external files into the site tree before `zola build`; `theme = { name, src; }`
-injects an AdiDoks-style theme under `themes/<name>`.
+Static directories work on any host; Plinth's `mkDeployPagesApp` deploys Pages.
+`lib.mkZolaSite` copies generated or external `dataFiles` into the tree before `zola build`; `theme = { name, src; }` injects an AdiDoks-style theme under `themes/<name>`.
 
 ```nix
 packages.${system}.website = canix-toolbelt.lib.mkZolaSite {
@@ -529,8 +433,7 @@ packages.${system}.website = canix-toolbelt.lib.mkZolaSite {
 };
 ```
 
-`lib.mkMdBookDocs` builds an mdBook source tree as-is. Keep themes and book
-settings in `book.toml`; the helper does not impose an mdBook theme.
+`lib.mkMdBookDocs` builds an mdBook tree as-is, with themes and settings from `book.toml`.
 
 ```nix
 packages.${system}.docs = canix-toolbelt.lib.mkMdBookDocs {
@@ -539,9 +442,8 @@ packages.${system}.docs = canix-toolbelt.lib.mkMdBookDocs {
 };
 ```
 
-`lib.mkCombinedSite` copies a website to the root and docs under `/docs/`.
-Pass `domains = null` to omit `.domains`, or a non-empty list to emit it for
-Codeberg Pages. Codeberg treats the first line as canonical, so order matters.
+`lib.mkCombinedSite` puts the site at root and docs under `/docs/`. `domains = null` omits `.domains`;
+a non-empty list emits it for Codeberg Pages (first line canonical).
 
 ```nix
 packages.${system}.site = canix-toolbelt.lib.mkCombinedSite {
@@ -569,10 +471,7 @@ packages.${system}.site = canix-toolbelt.lib.mkCombinedSite {
 
 ### GPU
 
-Vendor backends:
-
-- `gpu-amd`, `gpu-mesa`, `gpu-nvidia`
-- `gpu-backend`, `gpu-backend-opengl-only`, `gpu-backend-vulkan`
+Vendor backends: `gpu-amd`, `gpu-mesa`, `gpu-nvidia`, `gpu-backend`, `gpu-backend-opengl-only`, `gpu-backend-vulkan`.
 
 Intel:
 
@@ -584,18 +483,12 @@ Intel:
 - `gpu-intel-hd-615` — Kaby Lake HD 615 (no Vulkan)
 - `gpu-intel-arc-a770`, `gpu-intel-arc-a770-i915`
 
-GPU model-specific modules read `canix-toolbelt.hardware.gpu.profile`. Example
-profile values: `"intel-arc-a770-xe"`, `"intel-arc-a770-i915"`.
-
-Helpers:
-
-- `gpu-switcheroo` — switcheroo-control service + custom-built package
+Model modules read `canix-toolbelt.hardware.gpu.profile`, e.g. `"intel-arc-a770-xe"` or `"intel-arc-a770-i915"`.
+`gpu-switcheroo` supplies the switcheroo-control service and custom build.
 
 ## Stability
 
-Everything in this repo is extracted from canix where it has been running for
-months without churn. The module API is intended to stay stable; breaking
-changes to option names will be called out in commit messages.
+The code ran for months in Canix without churn. The module API aims for stability; commits flag breaking option renames.
 
 ## License
 
