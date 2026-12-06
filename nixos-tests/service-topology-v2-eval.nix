@@ -612,8 +612,24 @@ in
       }
       {
         name = "files-root-and-indexes";
-        assertion = (handler "vars" (builtins.head edge1Servers.solo.routes)).root == ../lib && (handler "file_server" (builtins.head edge1Servers.solo.routes)).index_names == ["index.htm" "index.html"];
-        message = "files actions must resolve host-local roots and ordered index names";
+        assertion = let
+          filesRoute = builtins.head edge1Servers.solo.routes;
+          handlerNames = map (h: h.handler) filesRoute.handle;
+          fileServer = handler "file_server" filesRoute;
+        in
+          (handler "vars" filesRoute).root
+          == ../lib
+          && fileServer.index_names == ["index.htm" "index.html"]
+          && fileServer.precompressed
+          == {
+            br = {};
+            zstd = {};
+            gzip = {};
+          }
+          && fileServer.precompressed_order == ["br" "zstd" "gzip"]
+          && fileServer.etag_file_extensions == [".etag"]
+          && handlerNames == ["vars" "file_server"];
+        message = "files actions must resolve host-local roots, serve precompressed br/zstd/gzip sidecars, and keep ordered index names";
       }
       {
         name = "auth-and-response-headers";

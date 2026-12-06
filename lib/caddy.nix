@@ -177,6 +177,13 @@
       {
         handler = "file_server";
         index_names = action.indexNames;
+        precompressed = {
+          br = {};
+          zstd = {};
+          gzip = {};
+        };
+        precompressed_order = ["br" "zstd" "gzip"];
+        etag_file_extensions = [".etag"];
       }
     ]
     else if action.type == "redirect"
