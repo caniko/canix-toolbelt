@@ -5,6 +5,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Update the `attic` feature's `nix-manager-core` dependency to resolve
+  RUSTSEC-2026-0620.
+
 ### Changed
 
 - Consume fleetix 0.17.0. Its build-train types are re-exported, so this is a
