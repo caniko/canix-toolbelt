@@ -19,9 +19,10 @@ It provisions a private same-UID socket, private persistent state and preparatio
 directories, and request-scoped direct GC roots. Its memory ceiling does not replace
 Nix daemon build-resource admission.
 
-Workers and graph planners have separate capacity. Native queries have a short
-deadline; realization has its own worker deadline. Planning replies must allow
-time for two native queries and their termination grace periods.
+Workers and graph planners have separate capacity. Realization has its own
+worker deadline. Planning replies must allow for both the dry-run budget and
+the derivation-walk budget, plus termination grace. The walk can issue multiple
+batched queries within its budget.
 
 The immutable policy digest uses versioned positional JSON. It binds backend
 tools, system, store-root namespace, substitution policy, worker and planner

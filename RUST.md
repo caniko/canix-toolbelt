@@ -26,7 +26,8 @@ discovery contract. Its `package` needs `cli` and `build-train`; use
 `packages.<system>.canix-toolbelt-build-train`. Consumers own admission, attempt
 checkpoints, publication and activation. See [BUILD_TRAIN.md](BUILD_TRAIN.md)
 for lifecycle guarantees and qualification evidence and
-[ORCHESTRATION.md](ORCHESTRATION.md) for campaign coordination.
+[ORCHESTRATION.md](https://github.com/caniko/canix-toolbelt/blob/trunk/ORCHESTRATION.md)
+for campaign coordination.
 
 ## Before merging changes
 
@@ -84,10 +85,12 @@ records; the policy App authenticates normalized acceptance. CI calls
 That check covers review evidence only; native protection independently enforces
 CI and approvals. Unsupported ruleset/merge-queue protection blocks setup.
 
-To bootstrap the coordinator, an operator may run the exact CI-qualified
-candidate's read-only `review gate --publish-check` with the dedicated policy
-App credential. Later coordinators install an exact published version. Never
-impersonate the dedicated context with a personal token or the shared Actions App.
+To bootstrap the coordinator, an operator may use the exact CI-qualified
+candidate to run `review gate --publish-check --details-url RUN_URL`. It reads
+existing review evidence and publishes a `review-policy` check to GitHub
+using the dedicated policy App credential. Later coordinators install an exact
+published version. Never impersonate the dedicated context with a personal
+token or the shared Actions App.
 
 Agent instruction snippet:
 

@@ -118,8 +118,9 @@ Recovery is independent of the terminal. The run service sets
 `OnFailure=recoverable-deployment-atlas-recover.service`; the recovery timer
 sets `OnBootSec=30s` and `OnUnitInactiveSec=60s`. After boot or `OnFailure`
 contention, the next interval retries the same fixed-policy worker. The timer
-triggers a bounded oneshot, not a daemon. Recovery scans unsettled journals
-only, skips completed transactions and makes no root mutations beyond its log.
+triggers a bounded oneshot, not a daemon. Recovery skips completed transactions.
+For an unsettled transaction, it may reset the system profile and activate the
+previous generation.
 
 With `watchRequest` enabled, queued requests get a separate boot-only timer.
 `multi-user.target` wants neither NixOS worker: the switcher starts active
