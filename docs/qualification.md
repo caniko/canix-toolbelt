@@ -93,7 +93,8 @@ Run in an approved project environment. Use guarded Canix commands for Nix.
 The library doesn't load direnv, approve shells, acquire Nix evaluation/activation
 leases or select toolchains. Include all dependency source roots and environment
 settings the command reads. It records relevant inherited Cargo/Rust settings
-without serializing inherited credentials. Overrides are recorded verbatim: no credentials.
+without serializing inherited credentials. Explicit overrides are recorded
+verbatim; do not put credentials in them.
 
 `inventory --root ROOT --git` selects tracked and unignored untracked files via
 NUL-delimited Git output. Select Gitlinks separately. Explicit directories

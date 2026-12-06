@@ -41,8 +41,9 @@ hold dispatch.
 ## Request lifecycle
 
 Callers evaluate and freeze source, then `Register` exact derivation and
-named-output roots before live preparation checks. Durable intake waits for
-`Admit`. Callers own attempts, checkpoints, cache publication and activation.
+named-output roots before live preparation checks. `Register` records the request
+durably; it stays held until `Admit`. Callers own attempts, checkpoints, cache
+publication and activation.
 Discovery checks the builder identity at the caller-supplied path. Only an absent
 default allows standalone operation; invalid explicit, malformed or mismatched
 contracts fail, including dangling default symlinks.
