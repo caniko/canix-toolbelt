@@ -223,22 +223,159 @@
             }
           ];
         };
-        files = {
+        files = let
+          action = {
+            type = "files";
+            rootRef = "docs";
+            indexNames = ["index.htm" "index.html"];
+          };
+        in {
           hostname = "files.example.test";
           ingress = "solo";
           access = "direct";
           dnsPublication = "managed";
           routes = [
             {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/assets/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["public, max-age=31536000, immutable"];
+                Expires = ["Thu, 31 Dec 2037 23:55:55 GMT"];
+                Referrer-Policy = ["strict-origin-when-cross-origin"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/downloads/";
+                }
+              ];
+              inherit action;
+              responseHeaders.cache-control = ["public, max-age=300"];
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/private/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["public, max-age=300"];
+                cache-control = ["no-store"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/revalidated/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["private, no-cache"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/private-cached/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["private, no-cache, max-age=300"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/private-expires/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["private"];
+                Expires = ["Thu, 31 Dec 2037 23:55:55 GMT"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/quoted-ext/";
+                }
+              ];
+              inherit action;
+              responseHeaders.Cache-Control = [
+                ''public, max-age=300, example="a''
+                ''no-store''
+                ''b"''
+              ];
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/stale-smax/";
+                }
+              ];
+              inherit action;
+              responseHeaders = {
+                Cache-Control = ["max-age=300, s-maxage=0"];
+                Expires = ["Sun, 06 Nov 1994 08:49:37 GMT"];
+              };
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/dynamic/";
+                }
+              ];
+              inherit action;
+              responseHeaders.Cache-Control = ["max-age=300, {env.FILE_CACHE_POLICY}"];
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/no-transform/";
+                }
+              ];
+              inherit action;
+              responseHeaders.Cache-Control = ["no-transform, max-age=300"];
+            }
+            {
+              match.paths = [
+                {
+                  type = "prefix";
+                  value = "/must-understand/";
+                }
+              ];
+              inherit action;
+              responseHeaders.Cache-Control = ["no-store, must-understand, max-age=300"];
+            }
+            {
               match = {
                 paths = [];
                 absentQueryParams = [];
               };
-              action = {
-                type = "files";
-                rootRef = "docs";
-                indexNames = ["index.htm" "index.html"];
-              };
+              inherit action;
             }
           ];
         };
@@ -519,6 +656,9 @@
   publicRoutes = edge1Servers.public.routes;
   routeHosts = routes: lib.concatMap (route: (builtins.head route.match).host or []) routes;
   appRoutes = builtins.filter (route: (builtins.head route.match).host == ["app.example.test"]) publicRoutes;
+  soloRoutesFor = hostname: builtins.filter (route: (builtins.head route.match).host == [hostname]) edge1Servers.solo.routes;
+  filesRoutes = soloRoutesFor "files.example.test";
+  localProxy = handler "reverse_proxy" (builtins.head (soloRoutesFor "local.example.test"));
   exactRoute = builtins.elemAt appRoutes 0;
   prefixRoute = builtins.elemAt appRoutes 1;
   redirectRoute = builtins.elemAt appRoutes 2;
@@ -587,7 +727,7 @@ in
       }
       {
         name = "local-loopback-dial";
-        assertion = (handler "reverse_proxy" (builtins.elemAt edge1Servers.solo.routes 1)).upstreams == [{dial = "127.0.0.1:8000";}];
+        assertion = localProxy.upstreams == [{dial = "127.0.0.1:8000";}];
         message = "same-host loopback endpoints must dial 127.0.0.1";
       }
       {
@@ -613,7 +753,7 @@ in
       {
         name = "files-root-and-indexes";
         assertion = let
-          filesRoute = builtins.head edge1Servers.solo.routes;
+          filesRoute = lib.last filesRoutes;
           handlerNames = map (h: h.handler) filesRoute.handle;
           fileServer = handler "file_server" filesRoute;
         in
@@ -630,6 +770,143 @@ in
           && fileServer.etag_file_extensions == [".etag"]
           && handlerNames == ["vars" "file_server"];
         message = "files actions must resolve host-local roots, serve precompressed br/zstd/gzip sidecars, and keep ordered index names";
+      }
+      {
+        name = "files-cache-control-statuses";
+        assertion = let
+          mixed = (builtins.elemAt filesRoutes 0).handle;
+          cacheOnly = (builtins.elemAt filesRoutes 1).handle;
+          noStoreCombined = (builtins.elemAt filesRoutes 2).handle;
+          privateNoCache = (builtins.elemAt filesRoutes 3).handle;
+          privateCached = (builtins.elemAt filesRoutes 4).handle;
+          privateExpires = (builtins.elemAt filesRoutes 5).handle;
+          quotedExt = (builtins.elemAt filesRoutes 6).handle;
+          staleSmax = (builtins.elemAt filesRoutes 7).handle;
+          dynamicPolicy = (builtins.elemAt filesRoutes 8).handle;
+          noTransform = (builtins.elemAt filesRoutes 9).handle;
+          mustUnderstand = (builtins.elemAt filesRoutes 10).handle;
+          conditionalCache = set: {
+            handler = "headers";
+            response = {
+              require.status_code = [200 206 304];
+              inherit set;
+            };
+          };
+        in
+          map (h: h.handler) mixed
+          == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 mixed
+          == [
+            {
+              handler = "headers";
+              response.set = {
+                Expires = ["0"];
+                Referrer-Policy = ["strict-origin-when-cross-origin"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            (conditionalCache {
+              Cache-Control = ["public, max-age=31536000, immutable"];
+              Expires = ["Thu, 31 Dec 2037 23:55:55 GMT"];
+            })
+          ]
+          && map (h: h.handler) cacheOnly == ["headers" "vars" "file_server"]
+          && builtins.head cacheOnly == conditionalCache {cache-control = ["public, max-age=300"];}
+          && map (h: h.handler) noStoreCombined == ["headers" "vars" "file_server"]
+          && builtins.head noStoreCombined
+          == {
+            handler = "headers";
+            response.set = {
+              Cache-Control = ["public, max-age=300"];
+              cache-control = ["no-store"];
+              X-Content-Type-Options = ["nosniff"];
+            };
+          }
+          && map (h: h.handler) privateNoCache == ["headers" "vars" "file_server"]
+          && builtins.head privateNoCache
+          == {
+            handler = "headers";
+            response.set = {
+              Cache-Control = ["private, no-cache"];
+              X-Content-Type-Options = ["nosniff"];
+            };
+          }
+          && map (h: h.handler) privateCached == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 privateCached
+          == [
+            {
+              handler = "headers";
+              response.set = {
+                Cache-Control = ["private, no-cache"];
+                X-Content-Type-Options = ["nosniff"];
+              };
+            }
+            (conditionalCache {Cache-Control = ["private, no-cache, max-age=300"];})
+          ]
+          && map (h: h.handler) privateExpires == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 privateExpires
+          == [
+            {
+              handler = "headers";
+              response.set = {
+                Cache-Control = ["private"];
+                Expires = ["0"];
+              };
+            }
+            (conditionalCache {Expires = ["Thu, 31 Dec 2037 23:55:55 GMT"];})
+          ]
+          && map (h: h.handler) quotedExt == ["headers" "vars" "file_server"]
+          && builtins.head quotedExt
+          == conditionalCache {
+            Cache-Control = [
+              ''public, max-age=300, example="a''
+              ''no-store''
+              ''b"''
+            ];
+          }
+          && map (h: h.handler) staleSmax == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 staleSmax
+          == [
+            {
+              handler = "headers";
+              response.set = {
+                Cache-Control = ["s-maxage=0"];
+                Expires = ["0"];
+              };
+            }
+            (conditionalCache {
+              Cache-Control = ["max-age=300, s-maxage=0"];
+              Expires = ["Sun, 06 Nov 1994 08:49:37 GMT"];
+            })
+          ]
+          && map (h: h.handler) dynamicPolicy == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 dynamicPolicy
+          == [
+            {
+              handler = "headers";
+              response.set.Cache-Control = ["no-store"];
+            }
+            (conditionalCache {Cache-Control = ["max-age=300, {env.FILE_CACHE_POLICY}"];})
+          ]
+          && map (h: h.handler) noTransform == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 noTransform
+          == [
+            {
+              handler = "headers";
+              response.set.Cache-Control = ["no-transform"];
+            }
+            (conditionalCache {Cache-Control = ["no-transform, max-age=300"];})
+          ]
+          && map (h: h.handler) mustUnderstand == ["headers" "headers" "vars" "file_server"]
+          && lib.take 2 mustUnderstand
+          == [
+            {
+              handler = "headers";
+              response.set.Cache-Control = ["no-store"];
+            }
+            (conditionalCache {Cache-Control = ["no-store, must-understand, max-age=300"];})
+          ];
+        message = "files actions must preserve restrictive Cache-Control immediately and gate cache-enabling Cache-Control/Expires to 200, 206, and 304";
       }
       {
         name = "auth-and-response-headers";
@@ -778,7 +1055,7 @@ in
       }
       {
         name = "single-endpoint-proxy-unchanged";
-        assertion = builtins.toJSON (handler "reverse_proxy" (builtins.elemAt edge1Servers.solo.routes 1)) == ''{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:8000"}]}'' && !(handler "reverse_proxy" exactRoute ? load_balancing) && !(handler "reverse_proxy" exactRoute ? health_checks);
+        assertion = builtins.toJSON localProxy == ''{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:8000"}]}'' && !(handler "reverse_proxy" exactRoute ? load_balancing) && !(handler "reverse_proxy" exactRoute ? health_checks);
         message = "single-endpoint proxy routes must render exactly as before, without failover policy";
       }
       {
