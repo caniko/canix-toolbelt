@@ -218,7 +218,88 @@ in rec {
     staticRoots ? {},
     # Resolved forwardAuth provider; null for caddy-security policies.
     authProvider ? null,
-  }: {
+  }: let
+    isCacheControl = name: lib.toLower name == "cache-control";
+    isExpires = name: lib.toLower name == "expires";
+    rawCacheControlHeaders =
+      if route.action.type == "files"
+      then lib.filterAttrs (name: _: isCacheControl name) route.responseHeaders
+      else {};
+    rawExpiresHeaders =
+      if route.action.type == "files"
+      then lib.filterAttrs (name: _: isExpires name) route.responseHeaders
+      else {};
+    # Parse RFC 9111 Cache-Control directives across the combined header value without splitting inside quotes.
+    parseDirectives = value:
+      map builtins.head (
+        builtins.filter builtins.isList (
+          builtins.split ''([^,"[:space:]=]+(=([^,"[:space:]]+|"([^"\\]|\\.)*"))?)'' value
+        )
+      );
+    hasPlaceholderText = text: builtins.match ''.*[{][^}]+[}].*'' text != null;
+    combinedCacheControl = lib.concatStringsSep "," (lib.concatLists (builtins.attrValues rawCacheControlHeaders));
+    hasPlaceholder = hasPlaceholderText combinedCacheControl;
+    cacheControlDirectives = parseDirectives combinedCacheControl;
+    directiveName = directive: builtins.head (lib.splitString "=" (lib.toLower directive));
+    isDeltaMatching = pattern: prefix: directive: let
+      lower = lib.toLower directive;
+    in
+      lib.hasPrefix "${prefix}=" lower
+      && builtins.match pattern (lib.removePrefix "${prefix}=" lower) != null;
+    isPositiveDelta = isDeltaMatching ''"?0*([1-9][0-9]*)"?'';
+    isZeroDelta = isDeltaMatching ''"?0+"?'';
+    isCacheEnabling = directive: let
+      name = directiveName directive;
+    in
+      name
+      == "public"
+      || name == "immutable"
+      || isPositiveDelta "max-age" directive
+      || isPositiveDelta "s-maxage" directive;
+    isRestrictiveDirective = directive:
+      !(hasPlaceholderText directive)
+      && (
+        builtins.elem (directiveName directive) ["private" "no-cache" "no-transform" "must-revalidate" "proxy-revalidate"]
+        || isZeroDelta "max-age" directive
+        || isZeroDelta "s-maxage" directive
+      );
+    hasNoStore = builtins.any (d: directiveName d == "no-store") cacheControlDirectives;
+    hasMustUnderstand = builtins.any (d: directiveName d == "must-understand") cacheControlDirectives;
+    hasCacheEnabling = builtins.any isCacheEnabling cacheControlDirectives;
+    # Keep static no-store (without must-understand) and non-cache-enabling Cache-Control
+    # immediate so 404 and canonical 308 redirects preserve them. Gate dynamic Caddy
+    # placeholder policies, must-understand+no-store combinations, and cache-enabling policies
+    # to 200/206/304 via `require` (which implies deferred execution), keeping conservative
+    # fallback directives on the immediate handler. For any FilesAction Expires, emit an
+    # immediate `Expires: 0` fallback and overwrite with the configured value on 200/206/304 so
+    # 404/308 never inherit fresh dates or lose explicit past-date staleness.
+    gateCacheControl =
+      rawCacheControlHeaders
+      != {}
+      && (hasPlaceholder || (hasCacheEnabling && (!hasNoStore || hasMustUnderstand)));
+    gateExpires = rawExpiresHeaders != {};
+    fallbackDirectives = lib.unique (
+      lib.optional (hasPlaceholder || (hasNoStore && hasMustUnderstand)) "no-store"
+      ++ builtins.filter isRestrictiveDirective cacheControlDirectives
+    );
+    gatedCacheHeaders =
+      (lib.optionalAttrs gateCacheControl rawCacheControlHeaders)
+      // rawExpiresHeaders;
+    isGatedHeader = name:
+      (gateCacheControl && isCacheControl name) || (gateExpires && isExpires name);
+    baseOtherHeaders =
+      if gatedCacheHeaders == {}
+      then route.responseHeaders
+      else lib.filterAttrs (name: _: !isGatedHeader name) route.responseHeaders;
+    otherHeaders =
+      baseOtherHeaders
+      // lib.optionalAttrs (gateCacheControl && fallbackDirectives != []) {
+        "Cache-Control" = [(lib.concatStringsSep ", " fallbackDirectives)];
+      }
+      // lib.optionalAttrs gateExpires {
+        Expires = ["0"];
+      };
+  in {
     match = [(requestMatch hostname route.match)];
     handle =
       (
@@ -234,9 +315,16 @@ in rec {
         ]
         else [(forwardAuthHandler authProvider)] ++ lib.optional ((authProvider.streamReauth or null) != null) (streamReauthHandler authProvider)
       )
-      ++ lib.optional (route.responseHeaders != {}) {
+      ++ lib.optional (otherHeaders != {}) {
         handler = "headers";
-        response.set = route.responseHeaders;
+        response.set = otherHeaders;
+      }
+      ++ lib.optional (gatedCacheHeaders != {}) {
+        handler = "headers";
+        response = {
+          require.status_code = [200 206 304];
+          set = gatedCacheHeaders;
+        };
       }
       ++ actionHandlers {
         inherit (route) action;
