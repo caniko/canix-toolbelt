@@ -12,8 +12,8 @@ require separate qualification.
 
 ## Shared construction
 
-The optional Unix `build-train` feature uses published Fleetix 0.17.0, up from
-0.6.0. Fleetix builds its native coordinator and frontend on `nix-manager-core`'s
+The optional Unix `build-train` feature uses Fleetix 0.18.0.
+Fleetix builds its native coordinator and frontend on `nix-manager-core`'s
 named-output frontier. Toolbelt re-exports `build_train::Connection`, `Service`,
 `serve` and `policy_identity` unchanged, so consumers can mix both APIs.
 The `rollover` export was removed. With `cli`, `canix-toolbelt build-train`
