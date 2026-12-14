@@ -283,7 +283,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "canix-toolbelt"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -861,9 +861,9 @@ dependencies = [
 
 [[package]]
 name = "fleetix"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bdba7f810a0ee13a5f4806fdab85d137c03c48186d986fe251f145214029ef1"
+checksum = "8722571292bff129c20507dd08544b3ce6de99b37e78c305fe73b6cbcbf24693"
 dependencies = [
  "chrono",
  "clap",

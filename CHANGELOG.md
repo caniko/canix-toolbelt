@@ -12,6 +12,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Toolbelt 0.14.0 re-exports Fleetix 0.18.0 build-train types. Consumers
+  that use these types directly must upgrade Fleetix from 0.17 to 0.18.
 - Consume fleetix 0.17.0. Its build-train types are re-exported, so this is a
   breaking release (0.13.0).
 - Resolve nested Caddy plugin hashes against their pinned Caddy versions
