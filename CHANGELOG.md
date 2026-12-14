@@ -1,40 +1,91 @@
 # Changelog
 
-Notable Rust library, CLI, and Nix module changes are documented here.
-This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Security
+## [0.14.0] - 2026-12-14
 
-- Update the `attic` feature's `nix-manager-core` dependency to resolve
-  RUSTSEC-2026-0620.
+### Added
+
+- Add the `wireguard-status` NixOS module and the `rustdesk-client` and
+  `agenix-once` Home Manager modules.
+- Caddy static file routes can serve precompressed files and ETag sidecars.
 
 ### Changed
 
 - Toolbelt 0.14.0 re-exports Fleetix 0.18.0 build-train types. Consumers
   that use these types directly must upgrade Fleetix from 0.17 to 0.18.
+
+### Security
+
+- Update the `attic` feature's `nix-manager-core` dependency to resolve
+  RUSTSEC-2026-0620.
+- Update the locked versions of `serde_json` to 1.0.157 (RUSTSEC-2026-0649)
+  and `p521` to 0.14.1 (RUSTSEC-2026-0662).
+
+## [0.13.0] - 2026-11-27
+
+### Changed
+
 - Consume fleetix 0.17.0. Its build-train types are re-exported, so this is a
   breaking release (0.13.0).
 - Resolve nested Caddy plugin hashes against their pinned Caddy versions
   ([#108](https://github.com/caniko/canix-toolbelt/pull/108)).
+
+### Added
+
+- Ship the Linux `browser-gpu-guard` binary and expose Attic token diagnostics,
+  config editing, and signing-key drift checks
+  ([#108](https://github.com/caniko/canix-toolbelt/pull/108)).
+- Export reusable NixOS modules for browser containment, Attic cache clients,
+  and Rust housekeeping, and expose the projects root in the host profile
+  ([#108](https://github.com/caniko/canix-toolbelt/pull/108)).
+
+## [0.12.0] - 2026-11-25
+
+### Changed
+
 - Consume fleetix 0.16.0. Its build-train types are re-exported, so this is a
   breaking release (0.12.0). fleetix 0.16 adds `fleetix::oauth_client`
   (Google OAuth client validation, resolution, Bitwarden rbw retrieval,
   private 0600 materialization, and gcloud Drive project bootstrap); this
   crate does not use it, and canix needs both on the same fleetix to move.
+
+## [0.11.0] - 2026-11-18
+
+### Changed
+
 - Consume fleetix 0.15.0. Its build-train types are re-exported, so this is a
   breaking release (0.11.0). fleetix 0.15 adds `Link.devices` (non-host
   WireGuard peers); this crate does not use it, and canix needs both on the
   same fleetix to move.
+
+## [0.10.0] - 2026-11-18
+
+### Changed
+
 - Consume fleetix 0.14.0. Its build-train types are re-exported, so this is a
   breaking release (0.10.0). fleetix 0.14 replaces the rops spool with the
   `ops` attended-transaction contract; this crate does not use it, and canix
   needs both on the same fleetix to move.
+
+## [0.9.0] - 2026-11-16
+
+### Changed
+
 - Consume fleetix 0.12.0. Its build-train types are re-exported, so this is a
   breaking release (0.9.0). Rops spools no longer refuse a request whose T3
   thread id (`mcp:launch:…`) fails the spool id check; the id is left out of
   the source instead.
+
+## [0.8.0] - 2026-11-14
+
+### Changed
+
 - Consume fleetix 0.11.1. The build-train coordinator is crash-only: a journal
   from another policy is discarded at startup, activation fences expire after
   `fenceSeconds`, and retired history is pruned.
@@ -47,12 +98,6 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Ship the Linux `browser-gpu-guard` binary and expose Attic token diagnostics,
-  config editing, and signing-key drift checks
-  ([#108](https://github.com/caniko/canix-toolbelt/pull/108)).
-- Export reusable NixOS modules for browser containment, Attic cache clients,
-  and Rust housekeeping, and expose the projects root in the host profile
-  ([#108](https://github.com/caniko/canix-toolbelt/pull/108)).
 - Caddy service registry `authPolicy` accepts `type = "forwardAuth"` providers.
   Such routes render Caddy's `forward_auth` semantics -- a fail-closed auth
   proxy whose 2xx responses fall through to the route's handlers -- instead of
@@ -398,7 +443,14 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Registry Fleetix `0.2` integration, allowing downstream consumers to share
   one supported Fleetix series with the runtime loader.
 
-[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.7.0...HEAD
+[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.14.0...HEAD
+[0.14.0]: https://github.com/caniko/canix-toolbelt/compare/0.13.0...0.14.0
+[0.13.0]: https://github.com/caniko/canix-toolbelt/compare/0.12.0...0.13.0
+[0.12.0]: https://github.com/caniko/canix-toolbelt/compare/0.11.0...0.12.0
+[0.11.0]: https://github.com/caniko/canix-toolbelt/compare/0.10.0...0.11.0
+[0.10.0]: https://github.com/caniko/canix-toolbelt/compare/0.9.0...0.10.0
+[0.9.0]: https://github.com/caniko/canix-toolbelt/compare/0.8.0...0.9.0
+[0.8.0]: https://github.com/caniko/canix-toolbelt/compare/0.7.0...0.8.0
 [0.7.0]: https://github.com/caniko/canix-toolbelt/compare/0.6.2...0.7.0
 [0.5.1]: https://github.com/caniko/canix-toolbelt/compare/0.5.0...0.5.1
 [0.3.0]: https://github.com/caniko/canix-toolbelt/compare/0.2.1...0.3.0
