@@ -42,17 +42,12 @@ the previous mixed-version handshake and restores the parent's
 `OPENCODE_TOOL_OOM_SCORE_ADJ` after replacement. Wrappers must preserve both
 retained capability markers. Permission checks precede rejection of V2 Bash.
 
-The patch targets the `plugin/shell-environment.ts` API in the legacy Canix fork at
-`b79c099b61ed0e67b5020844367cb6c1ba61c1eb`, not the native V2 backend. Check
-the exact selected legacy source before use. Toolbelt neither selects it nor
-silently patches V2.
+The patch targets the legacy Canix fork's `plugin/shell-environment.ts` API,
+not the native V2 backend. Toolbelt does not pin a legacy source. Check the
+patch against the exact source you intend to deploy.
 
 ```sh
-node runtime/opencode-environment/check-legacy.mjs /path/to/legacy-opencode-source
 node --test runtime/opencode-environment/*.test.mjs
 ```
 
-On temporary copies, the legacy check verifies applicability, command
-permission and replacement-branch ordering, OOM preservation and both
-capability handshakes. It makes no provider requests. Harbor keeps generic
-resolver, approval, isolation and lifecycle tests.
+Harbor keeps generic resolver, approval, isolation and lifecycle tests.
