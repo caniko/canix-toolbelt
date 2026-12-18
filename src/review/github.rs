@@ -695,21 +695,58 @@ pub fn merge_pull(
         .ok_or_else(|| Error("merge sha missing".into()))
 }
 
-/// List GitHub Actions workflow runs for `sha`.
+fn forge_pages(
+    forge: &dyn ForgeTransport,
+    route: &str,
+    field: &str,
+    context: &str,
+) -> Result<Vec<Value>, Error> {
+    let mut all = Vec::new();
+    let separator = if route.contains('?') { '&' } else { '?' };
+    for page in 1..=100 {
+        let path = if page == 1 {
+            format!("{route}{separator}per_page=100")
+        } else {
+            format!("{route}{separator}per_page=100&page={page}")
+        };
+        let value = required_value(forge.api("GET", &path, None)?, context)?;
+        let items = value
+            .get(field)
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error(format!("GitHub returned an incomplete {context} schema")))?;
+        if items.len() > 100 {
+            return Err(Error("GitHub page exceeded its requested bound".into()));
+        }
+        all.extend(items.iter().cloned());
+        if items.len() < 100 {
+            if let Some(total) = value.get("total_count").and_then(Value::as_u64) {
+                if total != all.len() as u64 {
+                    return Err(Error(format!(
+                        "GitHub {context} pagination total changed or collection is incomplete"
+                    )));
+                }
+            }
+            return Ok(all);
+        }
+    }
+    Err(Error(format!(
+        "GitHub {context} exceeded 100 pages; evidence remains incomplete"
+    )))
+}
+
+/// List GitHub Actions workflow runs for `sha` across all pages.
 pub fn workflow_runs(
     forge: &dyn ForgeTransport,
     repo: &str,
     sha: &str,
 ) -> Result<Vec<WorkflowRun>, Error> {
-    let value = required_value(
-        forge.api(
-            "GET",
-            &format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100"),
-            None,
-        )?,
+    let items = forge_pages(
+        forge,
+        &format!("repos/{repo}/actions/runs?head_sha={sha}"),
+        "workflow_runs",
         "workflow runs",
     )?;
-    Ok(serde_json::from_value(value["workflow_runs"].clone()).unwrap_or_default())
+    Ok(serde_json::from_value(Value::Array(items))?)
 }
 
 /// Trigger a fresh `workflow_dispatch` run on `branch`.
@@ -719,28 +756,27 @@ pub fn dispatch_workflow(
     workflow: &str,
     branch: &str,
 ) -> Result<(), Error> {
-    forge.api(
-        "POST",
-        &format!("repos/{repo}/actions/workflows/{workflow}/dispatches"),
-        Some(&json!({"ref": branch})),
+    required_value(
+        forge.api(
+            "POST",
+            &format!("repos/{repo}/actions/workflows/{workflow}/dispatches"),
+            Some(&json!({"ref": branch})),
+        )?,
+        &format!("workflow dispatch {workflow}"),
     )?;
     Ok(())
 }
 
-/// List repository Actions secret names.
+/// List repository Actions secret names across all pages.
 pub fn secret_names(forge: &dyn ForgeTransport, repo: &str) -> Result<Vec<String>, Error> {
-    let value = required_value(
-        forge.api(
-            "GET",
-            &format!("repos/{repo}/actions/secrets?per_page=100"),
-            None,
-        )?,
+    let items = forge_pages(
+        forge,
+        &format!("repos/{repo}/actions/secrets"),
+        "secrets",
         "repository secrets",
     )?;
-    Ok(value["secrets"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    Ok(items
+        .iter()
         .filter_map(|s| s["name"].as_str().map(str::to_owned))
         .collect())
 }
@@ -2185,5 +2221,82 @@ mod tests {
             workflow_verdict(&[], &expected),
             WorkflowVerdict::Pending(expected.clone())
         );
+    }
+
+    struct MockForge {
+        responses: BTreeMap<(String, String), Option<Value>>,
+    }
+
+    impl ForgeTransport for MockForge {
+        fn api(
+            &self,
+            method: &str,
+            path: &str,
+            _body: Option<&Value>,
+        ) -> Result<Option<Value>, Error> {
+            self.responses
+                .get(&(method.to_owned(), path.to_owned()))
+                .cloned()
+                .ok_or_else(|| Error(format!("unexpected mock request: {method} {path}")))
+        }
+    }
+
+    #[test]
+    fn dispatch_workflow_propagates_404_and_accepts_204() {
+        let mut responses = BTreeMap::new();
+        responses.insert(
+            (
+                "POST".to_owned(),
+                "repos/caniko/demo/actions/workflows/ci.yaml/dispatches".to_owned(),
+            ),
+            Some(Value::Null),
+        );
+        responses.insert(
+            (
+                "POST".to_owned(),
+                "repos/caniko/demo/actions/workflows/missing.yaml/dispatches".to_owned(),
+            ),
+            None,
+        );
+        let forge = MockForge { responses };
+        dispatch_workflow(&forge, "caniko/demo", "ci.yaml", "trunk").unwrap();
+        let err = dispatch_workflow(&forge, "caniko/demo", "missing.yaml", "trunk").unwrap_err();
+        assert!(err.to_string().contains("missing.yaml"), "{err}");
+    }
+
+    #[test]
+    fn workflow_runs_paginates_across_multiple_pages() {
+        let sha = "a".repeat(40);
+        let make_run = |i: usize| {
+            json!({
+                "path": format!(".github/workflows/w{i}.yaml"),
+                "event": "pull_request",
+                "status": "completed",
+                "conclusion": "success",
+                "created_at": "2026-12-18T00:00:00Z",
+                "html_url": format!("https://example.test/{i}")
+            })
+        };
+        let page1: Vec<Value> = (0..100).map(make_run).collect();
+        let page2 = vec![make_run(100)];
+        let mut responses = BTreeMap::new();
+        responses.insert(
+            (
+                "GET".to_owned(),
+                format!("repos/caniko/demo/actions/runs?head_sha={sha}&per_page=100"),
+            ),
+            Some(json!({"total_count": 101, "workflow_runs": page1})),
+        );
+        responses.insert(
+            (
+                "GET".to_owned(),
+                format!("repos/caniko/demo/actions/runs?head_sha={sha}&per_page=100&page=2"),
+            ),
+            Some(json!({"total_count": 101, "workflow_runs": page2})),
+        );
+        let forge = MockForge { responses };
+        let runs = workflow_runs(&forge, "caniko/demo", &sha).unwrap();
+        assert_eq!(runs.len(), 101);
+        assert_eq!(runs[100].path, ".github/workflows/w100.yaml");
     }
 }
