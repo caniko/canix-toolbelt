@@ -7,6 +7,222 @@ pub mod jwt {
     };
 }
 
+/// Default marker text expected in Attic post-build hooks that guard against
+/// publishing zero-byte kernel modules.
+pub const DEFAULT_ZERO_BYTE_KMOD_GUARD_MARKER: &str =
+    "refusing to publish — zero-byte kernel modules";
+
+/// Parsed server entry from an Attic client `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtticServerConfig {
+    /// Server alias selected from `default-server` or caller override.
+    pub server: String,
+    /// Configured server endpoint URL, if present.
+    pub endpoint: Option<String>,
+    /// Configured server JWT token, if present.
+    pub token: Option<String>,
+}
+
+/// Parse an Attic client `config.toml` and select either `server_override` or
+/// `default-server`.
+///
+/// Returns `Ok(None)` when the config has no matching server entry. Parse
+/// errors avoid quoting input text so credentials never leak into error output.
+pub fn parse_attic_config(
+    raw: &str,
+    server_override: Option<&str>,
+) -> anyhow::Result<Option<AtticServerConfig>> {
+    let doc = raw
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|_| anyhow::anyhow!("invalid Attic TOML"))?;
+    let Some(server) = server_override.map(str::to_owned).or_else(|| {
+        doc.get("default-server")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }) else {
+        return Ok(None);
+    };
+    let Some(servers) = doc.get("servers").and_then(|v| v.as_table_like()) else {
+        return Ok(None);
+    };
+    let Some(entry) = servers.get(&server).and_then(|v| v.as_table_like()) else {
+        return Ok(None);
+    };
+    let endpoint = entry
+        .get("endpoint")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    let token = entry
+        .get("token")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    Ok(Some(AtticServerConfig {
+        server,
+        endpoint,
+        token,
+    }))
+}
+
+/// Read and parse an Attic client `config.toml` at `path`.
+///
+/// Returns `Ok(None)` if `path` does not exist or has no matching server block.
+pub fn read_attic_config_at(
+    path: &std::path::Path,
+    server_override: Option<&str>,
+) -> anyhow::Result<Option<AtticServerConfig>> {
+    use anyhow::Context;
+    let raw = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err).with_context(|| format!("read {}", path.display())),
+    };
+    parse_attic_config(&raw, server_override)
+        .map_err(|_| anyhow::anyhow!("invalid Attic TOML in {}", path.display()))
+}
+
+/// Parse `Key: Value` lines from `attic cache info` output.
+pub fn parse_attic_info(stdout: &str) -> std::collections::BTreeMap<String, String> {
+    stdout
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+/// Extract a standalone JWT-shaped token line (40+ URL-safe characters from
+/// `[A-Za-z0-9_.-]`) from arbitrary command output.
+pub fn parse_token_line(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let trimmed = line.trim();
+        let valid_chars = trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+        (trimmed.len() >= 40 && valid_chars).then(|| trimmed.to_owned())
+    })
+}
+
+/// Classification of a Nix `post-build-hook` zero-byte kernel-module guard audit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PostBuildHookGuardStatus {
+    /// No `post-build-hook` is configured in `nix.conf` (explicit publication only).
+    NoHookConfigured,
+    /// Configured hook exists and contains both the guard marker and the `find` scan.
+    Guarded,
+    /// Configured hook contains the guard marker, but the `find`/`*.ko`/`-size 0` expression looks altered.
+    MarkerOnlyAlteredScan,
+    /// Configured hook exists but does not contain the expected guard marker.
+    MissingGuard,
+    /// `post-build-hook` points to a missing or empty path.
+    MissingHookFile,
+    /// `nix.conf` or the hook file could not be read.
+    ReadError(String),
+}
+
+/// Structured inspection result for [`inspect_post_build_hook`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostBuildHookInspection {
+    /// High-level audit status.
+    pub status: PostBuildHookGuardStatus,
+    /// Raw `post-build-hook = ...` line from `nix.conf`, if present.
+    pub hook_line: Option<String>,
+    /// Resolved hook path, if configured.
+    pub hook_path: Option<std::path::PathBuf>,
+    /// Whether the configured guard marker string was present.
+    pub has_guard_marker: bool,
+    /// Whether the hook invokes `find` over `*.ko` files.
+    pub scans_ko_files: bool,
+    /// Whether the hook checks `-size 0`.
+    pub scans_size_zero: bool,
+}
+
+/// Inspect a Nix configuration file's `post-build-hook` for the zero-byte
+/// kernel-module guard without running Nix or contacting a cache server.
+pub fn inspect_post_build_hook(
+    nix_conf: &std::path::Path,
+    guard_marker: &str,
+) -> PostBuildHookInspection {
+    let conf = match std::fs::read_to_string(nix_conf) {
+        Ok(s) => s,
+        Err(err) => {
+            return PostBuildHookInspection {
+                status: PostBuildHookGuardStatus::ReadError(format!(
+                    "failed to read {}: {err}",
+                    nix_conf.display()
+                )),
+                hook_line: None,
+                hook_path: None,
+                has_guard_marker: false,
+                scans_ko_files: false,
+                scans_size_zero: false,
+            };
+        }
+    };
+    let hook_line = conf
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("post-build-hook"))
+        .map(str::to_string);
+    let Some(hook_line) = hook_line else {
+        return PostBuildHookInspection {
+            status: PostBuildHookGuardStatus::NoHookConfigured,
+            hook_line: None,
+            hook_path: None,
+            has_guard_marker: false,
+            scans_ko_files: false,
+            scans_size_zero: false,
+        };
+    };
+    let hook_path: std::path::PathBuf = hook_line
+        .split_once('=')
+        .map(|(_, value)| value.trim().to_string())
+        .unwrap_or_default()
+        .into();
+    if hook_path.as_os_str().is_empty() || !hook_path.exists() {
+        return PostBuildHookInspection {
+            status: PostBuildHookGuardStatus::MissingHookFile,
+            hook_line: Some(hook_line),
+            hook_path: Some(hook_path),
+            has_guard_marker: false,
+            scans_ko_files: false,
+            scans_size_zero: false,
+        };
+    }
+    let body = match std::fs::read_to_string(&hook_path) {
+        Ok(s) => s,
+        Err(err) => {
+            return PostBuildHookInspection {
+                status: PostBuildHookGuardStatus::ReadError(format!(
+                    "failed to read {}: {err}",
+                    hook_path.display()
+                )),
+                hook_line: Some(hook_line),
+                hook_path: Some(hook_path),
+                has_guard_marker: false,
+                scans_ko_files: false,
+                scans_size_zero: false,
+            };
+        }
+    };
+    let has_guard_marker = body.contains(guard_marker);
+    let scans_ko_files = body.contains("find") && body.contains("*.ko");
+    let scans_size_zero = body.contains("-size 0");
+    let status = if !has_guard_marker {
+        PostBuildHookGuardStatus::MissingGuard
+    } else if !scans_ko_files || !scans_size_zero {
+        PostBuildHookGuardStatus::MarkerOnlyAlteredScan
+    } else {
+        PostBuildHookGuardStatus::Guarded
+    };
+    PostBuildHookInspection {
+        status,
+        hook_line: Some(hook_line),
+        hook_path: Some(hook_path),
+        has_guard_marker,
+        scans_ko_files,
+        scans_size_zero,
+    }
+}
+
 /// Comparison of the live signing key with the declared keys.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PublicKeyDrift<'a> {
@@ -230,5 +446,52 @@ mod tests {
         let error = attic_login_at(&path, "local", "", "new").unwrap_err();
         assert!(!format!("{error:#}").contains("private token"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+    }
+
+    #[test]
+    fn parses_attic_config_info_tokens_and_post_build_hook_guard() {
+        let raw = "default-server = \"main\"\n[servers.main]\nendpoint = \"https://cache.example.test\"\ntoken = \"tok\"\n";
+        let parsed = parse_attic_config(raw, None).unwrap().unwrap();
+        assert_eq!(parsed.server, "main");
+        assert_eq!(
+            parsed.endpoint.as_deref(),
+            Some("https://cache.example.test")
+        );
+        assert_eq!(parsed.token.as_deref(), Some("tok"));
+
+        let info = parse_attic_info("Public Key: team:AAA=\nStore Directory: /nix/store\n");
+        assert_eq!(
+            info.get("Public Key").map(String::as_str),
+            Some("team:AAA=")
+        );
+
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature_payload_here_123456";
+        assert_eq!(
+            parse_token_line(&format!("info line\n{jwt}\n")).as_deref(),
+            Some(jwt)
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let nix_conf = dir.path().join("nix.conf");
+        std::fs::write(&nix_conf, "substituters = https://cache.example.test\n").unwrap();
+        assert_eq!(
+            inspect_post_build_hook(&nix_conf, DEFAULT_ZERO_BYTE_KMOD_GUARD_MARKER).status,
+            PostBuildHookGuardStatus::NoHookConfigured
+        );
+
+        let hook = dir.path().join("hook.sh");
+        std::fs::write(
+            &hook,
+            format!(
+                "#!/bin/sh\nfind \"$p\" -name '*.ko*' -size 0\necho '{DEFAULT_ZERO_BYTE_KMOD_GUARD_MARKER}'\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(&nix_conf, format!("post-build-hook = {}\n", hook.display())).unwrap();
+        let inspected = inspect_post_build_hook(&nix_conf, DEFAULT_ZERO_BYTE_KMOD_GUARD_MARKER);
+        assert_eq!(inspected.status, PostBuildHookGuardStatus::Guarded);
+        assert!(
+            inspected.has_guard_marker && inspected.scans_ko_files && inspected.scans_size_zero
+        );
     }
 }

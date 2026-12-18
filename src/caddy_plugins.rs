@@ -12,7 +12,9 @@
 
 use rnix::ast::{AttrSet, AttrpathValue, Expr, HasEntry, InterpolPart, Str};
 use rowan::ast::AstNode;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -25,6 +27,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 pub const FAKE_HASH: &str = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const PLUGINS_MARKER: &str = "caddy.plugins";
 const HASH_MARKER: &str = "caddy.pluginsHash";
+const HASHES_BLOCK_MARKER: &str = "pluginsHashes = {";
 
 /// One `module@version` occurrence in a Nix file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -337,6 +340,167 @@ pub fn set_plugins_hash(source: &str, hash: &str) -> (String, usize) {
     }
     out.push_str(&source[copied..]);
     (out, ranges.len())
+}
+
+/// Replace the single `pluginsHashes = { ... };` block in `source` with the
+/// provided `(release, hash)` pairs while preserving leading indentation.
+///
+/// Rejects missing or duplicated `pluginsHashes` blocks so callers never
+/// silently leave stale hashes behind.
+pub fn set_plugins_hashes<'a>(
+    source: &str,
+    hashes: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<String> {
+    let masked = mask_comments(source);
+    let mut matches = Vec::new();
+    let mut offset = 0;
+    while let Some(rel) = masked[offset..].find(HASHES_BLOCK_MARKER) {
+        let start = offset + rel;
+        let line_start = masked[..start].rfind('\n').map_or(0, |i| i + 1);
+        let indent = &source[line_start..start];
+        if indent.bytes().all(|b| matches!(b, b' ' | b'\t')) {
+            let brace_start = start + HASHES_BLOCK_MARKER.len() - 1;
+            if let Some(close_rel) = masked[brace_start..].find("};") {
+                let end = brace_start + close_rel + 2;
+                matches.push((line_start, end, indent.to_string()));
+                offset = end;
+                continue;
+            }
+        }
+        offset = start + HASHES_BLOCK_MARKER.len();
+    }
+    if matches.is_empty() {
+        return Err("missing Caddy pluginsHashes block".into());
+    }
+    if matches.len() > 1 {
+        return Err("expected a single Caddy pluginsHashes block, found multiple".into());
+    }
+    let (start, end, indent) = &matches[0];
+    let mut output = String::with_capacity(source.len());
+    output.push_str(&source[..*start]);
+    writeln!(output, "{indent}pluginsHashes = {{")?;
+    for (release, hash) in hashes {
+        writeln!(output, r#"{indent}  "{release}" = "{hash}";"#)?;
+    }
+    write!(output, "{indent}}};")?;
+    output.push_str(&source[*end..]);
+    Ok(output)
+}
+
+/// Nix files under `root` declaring a `pluginsHashes = {` block, relative to `root`.
+pub fn plugins_hashes_files(root: &Path) -> Result<Vec<PathBuf>> {
+    find_nix_files(root, HASHES_BLOCK_MARKER)
+}
+
+/// Nix expression evaluating `{ sourcePath, version }` for each nixpkgs input in `inputs`.
+pub fn caddy_releases_expr(flake_ref: &str, system: &str, inputs: &[&str]) -> String {
+    let versions = inputs
+        .iter()
+        .map(|input| {
+            format!(
+                "(let pin = flake.inputs.{input}; in {{ sourcePath = pin.outPath; inherit (pin.legacyPackages.{system}.caddy) version; }})"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("let flake = builtins.getFlake {flake_ref}; in [ {versions} ]")
+}
+
+/// Parse the JSON output of [`caddy_releases_expr`], deduplicating by Caddy
+/// version in input priority order.
+pub fn parse_caddy_releases(
+    output: &str,
+    inputs: &[&str],
+) -> Result<BTreeMap<String, (String, String)>> {
+    #[derive(Deserialize)]
+    struct Release {
+        version: String,
+        #[serde(rename = "sourcePath")]
+        source_path: String,
+    }
+
+    let versions: Vec<Release> = serde_json::from_str(output)?;
+    if versions.len() != inputs.len() {
+        return Err(format!(
+            "expected {} Caddy release entries, got {}",
+            inputs.len(),
+            versions.len()
+        )
+        .into());
+    }
+    let mut releases = BTreeMap::new();
+    for (&input, release) in inputs.iter().zip(versions) {
+        releases
+            .entry(release.version)
+            .or_insert((input.to_string(), release.source_path));
+    }
+    Ok(releases)
+}
+
+/// Nix expression realizing `caddy.withPlugins` vendor `src` from a specific flake input.
+pub fn input_vendor_expr(
+    flake_ref: &str,
+    system: &str,
+    input: &str,
+    plugins: &[Plugin],
+    hash_expr: &str,
+) -> String {
+    let plugins_nix = vendor_plugins(plugins);
+    format!(
+        "let flake = builtins.getFlake {flake_ref}; in \
+         (flake.inputs.{input}.legacyPackages.{system}.caddy.withPlugins {{ \
+           plugins = [ {plugins_nix} ]; \
+           hash = {hash_expr}; \
+         }}).src"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct RefreshCacheEntry {
+    fingerprint: String,
+    hash: String,
+    #[serde(default = "default_validated")]
+    validated: bool,
+}
+
+const fn default_validated() -> bool {
+    true
+}
+
+/// Cache file path for one Caddy release version inside a refresh cache directory.
+pub fn refresh_cache_path(dir: &Path, version: &str) -> PathBuf {
+    dir.join(format!("caddy-plugins-{version}.json"))
+}
+
+/// Return the cached vendor hash when `raw` matches `fingerprint`, is marked
+/// validated, and carries a non-empty hash.
+pub fn cached_hash_for(fingerprint: &str, raw: &str) -> Option<String> {
+    let entry: RefreshCacheEntry = serde_json::from_str(raw).ok()?;
+    (entry.fingerprint == fingerprint && entry.validated && !entry.hash.is_empty())
+        .then_some(entry.hash)
+}
+
+/// Read a validated Caddy vendor hash from `dir` for `version` and `fingerprint`.
+pub fn read_refresh_cache(dir: &Path, version: &str, fingerprint: &str) -> Result<Option<String>> {
+    let path = refresh_cache_path(dir, version);
+    match fs::read_to_string(&path) {
+        Ok(raw) => Ok(cached_hash_for(fingerprint, &raw)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("read {}: {err}", path.display()).into()),
+    }
+}
+
+/// Persist a validated Caddy vendor hash in `dir` keyed by `version` and `fingerprint`.
+pub fn write_refresh_cache(dir: &Path, version: &str, fingerprint: &str, hash: &str) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let path = refresh_cache_path(dir, version);
+    let body = serde_json::to_string_pretty(&RefreshCacheEntry {
+        fingerprint: fingerprint.to_string(),
+        hash: hash.to_string(),
+        validated: true,
+    })?;
+    fs::write(&path, format!("{body}\n"))?;
+    Ok(())
 }
 
 /// Every `got: sha256-...` hash reported by a failed fixed-output build.
@@ -1072,5 +1236,60 @@ mod tests {
         let two = format!("{SAMPLE_TLS}{SAMPLE_TLS}");
         fs::write(dir.path().join("caddy.nix"), &two).unwrap();
         assert!(refresh(dir.path(), &mut Fake, true, true).is_err());
+    }
+
+    #[test]
+    fn set_plugins_hashes_rewrites_block_and_rejects_missing_or_duplicate() {
+        let raw = "  # comment\n  pluginsHashes = {\n    \"2.10.0\" = \"sha256-old\";\n  };\n  tail = 1;\n";
+        let updated = set_plugins_hashes(raw, [("2.11.9", "sha256-new")]).unwrap();
+        assert_eq!(
+            updated,
+            "  # comment\n  pluginsHashes = {\n    \"2.11.9\" = \"sha256-new\";\n  };\n  tail = 1;\n"
+        );
+        assert!(set_plugins_hashes("x = 1;\n", [("2.11.9", "sha256-new")]).is_err());
+        let dup = format!("{raw}{raw}");
+        assert!(set_plugins_hashes(&dup, [("2.11.9", "sha256-new")]).is_err());
+    }
+
+    #[test]
+    fn releases_parser_deduplicates_by_version_in_input_order() {
+        let raw = r#"[
+          {"version":"2.11.9","sourcePath":"/nix/store/aaa-nixpkgs"},
+          {"version":"2.11.9","sourcePath":"/nix/store/bbb-nixpkgs-alt"},
+          {"version":"2.12.0","sourcePath":"/nix/store/ccc-nixpkgs-next"}
+        ]"#;
+        let releases =
+            parse_caddy_releases(raw, &["nixpkgs", "nixpkgs-alt", "nixpkgs-next"]).unwrap();
+        assert_eq!(
+            releases.get("2.11.9"),
+            Some(&("nixpkgs".to_string(), "/nix/store/aaa-nixpkgs".to_string()))
+        );
+        assert_eq!(
+            releases.get("2.12.0"),
+            Some(&(
+                "nixpkgs-next".to_string(),
+                "/nix/store/ccc-nixpkgs-next".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn refresh_cache_roundtrip_respects_fingerprint() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            read_refresh_cache(dir.path(), "2.11.9", "fp1").unwrap(),
+            None
+        );
+        write_refresh_cache(dir.path(), "2.11.9", "fp1", "sha256-abc").unwrap();
+        assert_eq!(
+            read_refresh_cache(dir.path(), "2.11.9", "fp1")
+                .unwrap()
+                .as_deref(),
+            Some("sha256-abc")
+        );
+        assert_eq!(
+            read_refresh_cache(dir.path(), "2.11.9", "fp2").unwrap(),
+            None
+        );
     }
 }

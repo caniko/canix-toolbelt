@@ -16,6 +16,7 @@ in
     dns = import ./dns.nix;
     dnsProviders = import ./dns-providers.nix;
     facterDisks = import ./facterDisks.nix;
+    gaming = import ./gaming.nix;
     gpu = import ./gpu.nix {
       fleetixGpu =
         if fleetixLib != null

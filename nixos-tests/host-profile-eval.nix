@@ -38,12 +38,12 @@ in
     assertions = [
       {
         name = "server-facts";
-        assertion = hub.deviceType == "server" && hub.isServer && hub.isHeadless && hub.isAarch64 && hub.flakeRoot == "/srv/flake" && hub.dataRoot == null;
+        assertion = hub.deviceType == "server" && hub.isServer && hub.isHeadless && hub.isAarch64 && hub.arch == "aarch64-linux" && hub.flakeRoot == "/srv/flake" && hub.dataRoot == null;
         message = "server host facts must derive from its registry entry";
       }
       {
         name = "desktop-facts";
-        assertion = !desk.isServer && !desk.isHeadless && !desk.isAarch64 && desk.dataRoot == "/data" && desk.projectStateRoot == "/data/state" && desk.flakeRoot == null;
+        assertion = !desk.isServer && !desk.isHeadless && !desk.isAarch64 && desk.arch == "x86_64-linux" && desk.dataRoot == "/data" && desk.projectStateRoot == "/data/state" && desk.flakeRoot == null;
         message = "desktop host facts must derive from its registry entry";
       }
       {

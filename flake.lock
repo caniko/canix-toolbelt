@@ -1,28 +1,5 @@
 {
   "nodes": {
-    "bun-overlay": {
-      "inputs": {
-        "flake-compat": "flake-compat_10",
-        "flake-utils": "flake-utils_12",
-        "nixpkgs": [
-          "harbor-js",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1788620312,
-        "narHash": "sha256-qsfvPJszGMe3xzH4RDOSJ5ruPqgC/m2ps7HbZOsTskM=",
-        "owner": "alleneubank",
-        "repo": "bun-overlay",
-        "rev": "7705bf47b3202134508da10a7b722b5529f28aab",
-        "type": "github"
-      },
-      "original": {
-        "owner": "alleneubank",
-        "repo": "bun-overlay",
-        "type": "github"
-      }
-    },
     "crane": {
       "locked": {
         "lastModified": 1787326676,
@@ -364,57 +341,23 @@
           "harbor-rs",
           "rust-overlay"
         ],
-        "treefmt-nix": [
-          "treefmt-nix"
-        ]
+        "treefmt-nix": "treefmt-nix_dns"
       },
       "locked": {
         "lastModified": 1789820939,
         "narHash": "sha256-gI+7/x6CBphogKpcsbGkv4M3eWC+DxKiveUcafhva+M=",
-        "ref": "refs/heads/trunk",
+        "owner": "caniko",
+        "repo": "dns-manager",
         "rev": "d57ec5ebfc32bdaa8d0dd0bd2e6cc3cfe0184732",
-        "revCount": 39,
-        "type": "git",
-        "url": "https://github.com/caniko/dns-manager.git"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "https://github.com/caniko/dns-manager.git"
+        "owner": "caniko",
+        "repo": "dns-manager",
+        "type": "github"
       }
     },
     "flake-compat": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1767039857,
-        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
-        "owner": "NixOS",
-        "repo": "flake-compat",
-        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "repo": "flake-compat",
-        "type": "github"
-      }
-    },
-    "flake-compat_10": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1733328505,
-        "narHash": "sha256-NeCCThCEP3eCl2l/+27kNNK7QrwZB1IJCrXfrbv5oqU=",
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "rev": "ff81ac966bb2cae68946d5ed5fc4994f96d0ffec",
-        "type": "github"
-      },
-      "original": {
-        "owner": "edolstra",
-        "repo": "flake-compat",
-        "type": "github"
-      }
-    },
-    "flake-compat_11": {
       "flake": false,
       "locked": {
         "lastModified": 1767039857,
@@ -994,24 +937,6 @@
         "owner": "hercules-ci",
         "repo": "flake-parts",
         "rev": "17c9d6cdfc60c64f4ee8d306f9bc0b4ccb51481e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "type": "github"
-      }
-    },
-    "flake-parts_22": {
-      "inputs": {
-        "nixpkgs-lib": "nixpkgs-lib_22"
-      },
-      "locked": {
-        "lastModified": 1788450739,
-        "narHash": "sha256-glZLQlzIn1fXH6PazR2iUmTo7kzzyYSshrWhLS9TqCU=",
-        "owner": "hercules-ci",
-        "repo": "flake-parts",
-        "rev": "31729ca8cbdb4fa927b34e5f4353e6a83f39e993",
         "type": "github"
       },
       "original": {
@@ -1776,24 +1701,6 @@
         "type": "github"
       }
     },
-    "flake-utils_12": {
-      "inputs": {
-        "systems": "systems_18"
-      },
-      "locked": {
-        "lastModified": 1731533236,
-        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
     "flake-utils_13": {
       "inputs": {
         "systems": "systems_20"
@@ -2327,28 +2234,6 @@
         "type": "github"
       }
     },
-    "git-hooks_10": {
-      "inputs": {
-        "flake-compat": "flake-compat_11",
-        "nixpkgs": [
-          "harbor-js",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1789514889,
-        "narHash": "sha256-PFD1nxptCXJyJoiYO1gf/5Vv43yqGpHtMC6LUhl9/pQ=",
-        "owner": "cachix",
-        "repo": "git-hooks.nix",
-        "rev": "59f4ca0d063a1a3ec722c88b51a33004862e5379",
-        "type": "github"
-      },
-      "original": {
-        "owner": "cachix",
-        "repo": "git-hooks.nix",
-        "type": "github"
-      }
-    },
     "git-hooks_11": {
       "inputs": {
         "flake-compat": "flake-compat_12",
@@ -2810,10 +2695,11 @@
         "type": "github"
       }
     },
-    "git-hooks_9": {
+    "git-hooks_sm": {
       "inputs": {
         "flake-compat": "flake-compat_9",
         "nixpkgs": [
+          "secret-manager",
           "nixpkgs"
         ]
       },
@@ -3181,59 +3067,6 @@
         "owner": "caniko",
         "repo": "harbor-db",
         "rev": "99aca6956890ca347a06fe73ca93bbe22fa72368",
-        "type": "github"
-      }
-    },
-    "harbor-go": {
-      "inputs": {
-        "harbor-meta": [
-          "harbor-meta"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "treefmt-nix": "treefmt-nix_11"
-      },
-      "locked": {
-        "lastModified": 1791105429,
-        "narHash": "sha256-+x8zYIAtQVS+2XOfve3AuZycxwOCAxI996L6QV69zgY=",
-        "owner": "caniko",
-        "repo": "harbor-go",
-        "rev": "9818c51b9c8864fafa439c038360a383aa54da5b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "caniko",
-        "repo": "harbor-go",
-        "rev": "9818c51b9c8864fafa439c038360a383aa54da5b",
-        "type": "github"
-      }
-    },
-    "harbor-js": {
-      "inputs": {
-        "bun-overlay": "bun-overlay",
-        "flake-parts": "flake-parts_22",
-        "git-hooks": "git-hooks_10",
-        "harbor-meta": [
-          "harbor-meta"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "treefmt-nix": "treefmt-nix_12"
-      },
-      "locked": {
-        "lastModified": 1790756164,
-        "narHash": "sha256-cEt8pzZaSF68SQODBnRE2JEJ+mMPs08y8/YEKjqubTI=",
-        "owner": "caniko",
-        "repo": "harbor-js",
-        "rev": "25935487646992db132557f526a8b00c460ccfdc",
-        "type": "github"
-      },
-      "original": {
-        "owner": "caniko",
-        "repo": "harbor-js",
-        "rev": "25935487646992db132557f526a8b00c460ccfdc",
         "type": "github"
       }
     },
@@ -5570,21 +5403,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-lib_22": {
-      "locked": {
-        "lastModified": 1788057806,
-        "narHash": "sha256-DTQSMxzDWmT0zhguthvegnVkn7CFqGCv4IHCzk5ZUpM=",
-        "owner": "nix-community",
-        "repo": "nixpkgs.lib",
-        "rev": "596e2e3940e09b2abbeb03f75fa1828c57fcd72c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-community",
-        "repo": "nixpkgs.lib",
-        "type": "github"
-      }
-    },
     "nixpkgs-lib_23": {
       "locked": {
         "lastModified": 1785031560,
@@ -6362,23 +6180,6 @@
         "type": "github"
       }
     },
-    "opencode-environment-legacy": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1788871898,
-        "narHash": "sha256-1BWlap/LyLC/iOGE9R96kE3vJY7Dohn66L73y5ZR8tM=",
-        "owner": "caniko",
-        "repo": "opencode",
-        "rev": "b79c099b61ed0e67b5020844367cb6c1ba61c1eb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "caniko",
-        "repo": "opencode",
-        "rev": "b79c099b61ed0e67b5020844367cb6c1ba61c1eb",
-        "type": "github"
-      }
-    },
     "osxcross": {
       "inputs": {
         "flake-utils": "flake-utils_2",
@@ -6829,16 +6630,16 @@
       "locked": {
         "lastModified": 1794516287,
         "narHash": "sha256-GoKEc14TUhfpqKjKuWp1/xVPYDqC9QL3EXuJKcGnBNQ=",
-        "ref": "refs/heads/trunk",
+        "owner": "caniko",
+        "repo": "plinth",
         "rev": "e121b0b19583d8dedc53c1b4aacf70ff1abba3df",
-        "revCount": 479,
-        "type": "git",
-        "url": "https://github.com/caniko/plinth.git"
+        "type": "github"
       },
       "original": {
-        "ref": "refs/heads/trunk",
-        "type": "git",
-        "url": "https://github.com/caniko/plinth.git"
+        "owner": "caniko",
+        "repo": "plinth",
+        "type": "github",
+        "ref": "trunk"
       }
     },
     "plinth_4": {
@@ -6937,24 +6738,11 @@
         "dns-manager": "dns-manager",
         "flake-parts": "flake-parts_16",
         "fleetix": "fleetix",
-        "git-hooks": "git-hooks_9",
         "harbor-db": "harbor-db",
-        "harbor-go": "harbor-go",
-        "harbor-js": "harbor-js",
-        "harbor-meta": [
-          "harbor-rs",
-          "harbor-meta"
-        ],
-        "harbor-rs": [
-          "fleetix",
-          "harbor-rs"
-        ],
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs_6",
-        "opencode-environment-legacy": "opencode-environment-legacy",
         "plinth": "plinth_3",
         "secret-manager": "secret-manager",
-        "treefmt-nix": "treefmt-nix_28",
         "wrapper-manager": "wrapper-manager"
       }
     },
@@ -7449,9 +7237,7 @@
           "crane"
         ],
         "flake-utils": "flake-utils_21",
-        "git-hooks": [
-          "git-hooks"
-        ],
+        "git-hooks": "git-hooks_sm",
         "harbor-rs": "harbor-rs_9",
         "nix-manager-core": "nix-manager-core_2",
         "nix-pklx": "nix-pklx_5",
@@ -7464,22 +7250,20 @@
           "harbor-rs",
           "rust-overlay"
         ],
-        "treefmt-nix": [
-          "treefmt-nix"
-        ]
+        "treefmt-nix": "treefmt-nix_sm"
       },
       "locked": {
         "lastModified": 1789822107,
         "narHash": "sha256-jEMjF3MECBI5E9DQV7scOgcul7tntjk6BFS1VGdiJzs=",
-        "ref": "refs/heads/trunk",
+        "owner": "caniko",
+        "repo": "secret-manager",
         "rev": "148339477e5a25e66ce26e3e1cb99184c006d2c3",
-        "revCount": 101,
-        "type": "git",
-        "url": "https://github.com/caniko/secret-manager.git"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "https://github.com/caniko/secret-manager.git"
+        "owner": "caniko",
+        "repo": "secret-manager",
+        "type": "github"
       }
     },
     "systems": {
@@ -7603,21 +7387,6 @@
       }
     },
     "systems_17": {
-      "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_18": {
       "locked": {
         "lastModified": 1681028828,
         "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
@@ -8216,48 +7985,6 @@
         "type": "github"
       }
     },
-    "treefmt-nix_11": {
-      "inputs": {
-        "nixpkgs": [
-          "harbor-go",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1786901030,
-        "narHash": "sha256-WSFCsDSE5ffgD2MqzkM2CYjeFiKhRF/dJUN8uedb6YE=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "27b3b12a8e6375f28ebe122f07d230ca5459bbfa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
-    "treefmt-nix_12": {
-      "inputs": {
-        "nixpkgs": [
-          "harbor-js",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1786901030,
-        "narHash": "sha256-WSFCsDSE5ffgD2MqzkM2CYjeFiKhRF/dJUN8uedb6YE=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "27b3b12a8e6375f28ebe122f07d230ca5459bbfa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
     "treefmt-nix_13": {
       "inputs": {
         "nixpkgs": [
@@ -8632,26 +8359,6 @@
         "type": "github"
       }
     },
-    "treefmt-nix_28": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1786901030,
-        "narHash": "sha256-WSFCsDSE5ffgD2MqzkM2CYjeFiKhRF/dJUN8uedb6YE=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "27b3b12a8e6375f28ebe122f07d230ca5459bbfa",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
     "treefmt-nix_3": {
       "inputs": {
         "nixpkgs": [
@@ -8799,6 +8506,48 @@
           "fleetix",
           "harbor-rs",
           "harbor-meta",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1786901030,
+        "narHash": "sha256-WSFCsDSE5ffgD2MqzkM2CYjeFiKhRF/dJUN8uedb6YE=",
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "rev": "27b3b12a8e6375f28ebe122f07d230ca5459bbfa",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "treefmt-nix_dns": {
+      "inputs": {
+        "nixpkgs": [
+          "dns-manager",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1786901030,
+        "narHash": "sha256-WSFCsDSE5ffgD2MqzkM2CYjeFiKhRF/dJUN8uedb6YE=",
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "rev": "27b3b12a8e6375f28ebe122f07d230ca5459bbfa",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "treefmt-nix_sm": {
+      "inputs": {
+        "nixpkgs": [
+          "secret-manager",
           "nixpkgs"
         ]
       },
@@ -9090,16 +8839,16 @@
       "locked": {
         "lastModified": 1772780728,
         "narHash": "sha256-fCm4sOeTDf3kBtYMmU4OHsviI/oF8rMbPkUMcQf6lw4=",
-        "ref": "refs/heads/master",
+        "owner": "caniko",
+        "repo": "wrapper-manager",
         "rev": "51ad0422b925d830bf4af36979fed51209f79c0a",
-        "revCount": 87,
-        "type": "git",
-        "url": "https://github.com/caniko/wrapper-manager.git"
+        "type": "github"
       },
       "original": {
-        "rev": "51ad0422b925d830bf4af36979fed51209f79c0a",
-        "type": "git",
-        "url": "https://github.com/caniko/wrapper-manager.git"
+        "owner": "caniko",
+        "repo": "wrapper-manager",
+        "type": "github",
+        "rev": "51ad0422b925d830bf4af36979fed51209f79c0a"
       }
     }
   },

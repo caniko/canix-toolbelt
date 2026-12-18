@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-18
+
+### Added
+
+- Export `lib.gaming` for Steam and USB gamepad LED Nix helpers.
+- Add `nixosModules.caddy-vector-logs` and `flakeModules.boundary-check`, and
+  expose `nixosModules.attic-client` as an alias for
+  `nixosModules.attic-cache-client` with parameterized endpoint, cache name,
+  token file, concurrency, deny-pattern, and zero-byte kernel-module guard
+  options.
+- Extend `caddy_plugins` with versioned plugin hash discovery, rewriting, and
+  cache helpers; extend `attic` with pure JWT decoding, atomic `0600`
+  credential writing, and configurable key-drift/health checks; extend
+  `review` with unprotected-branch GitHub forge contract helpers.
+
+### Changed
+
+- Move development-only flake inputs into a `flake-parts` `dev` partition
+  (`dev/flake.nix`) and normalize `github:caniko/...` input URLs.
+- Expose `projectsRoot` and host profile facts through
+  `nixosModules.host-profile`.
+
+### Fixed
+
+- Inspect live nftables table inventory by family and name before deleting the
+  direct-network table in `direct_network`.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added
@@ -443,7 +470,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registry Fleetix `0.2` integration, allowing downstream consumers to share
   one supported Fleetix series with the runtime loader.
 
-[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.14.0...HEAD
+[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.15.0...HEAD
+[0.15.0]: https://github.com/caniko/canix-toolbelt/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/caniko/canix-toolbelt/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/caniko/canix-toolbelt/compare/0.12.0...0.13.0
 [0.12.0]: https://github.com/caniko/canix-toolbelt/compare/0.11.0...0.12.0
