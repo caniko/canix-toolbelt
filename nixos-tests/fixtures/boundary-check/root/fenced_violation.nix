@@ -1,1 +1,1 @@
-{...}: import ../lib/domains.nix
+_: import ../lib/domains.nix

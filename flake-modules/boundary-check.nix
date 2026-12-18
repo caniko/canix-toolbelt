@@ -42,7 +42,7 @@
     identifierRules =
       map (entry: {
         name = "direct-identifier-${entry.name}";
-        pattern = "(?:^|[^A-Za-z0-9_])${escapeRegex entry.identifier}\\.(?:[^A-Za-z0-9_]|$)|^\\s*${escapeRegex entry.identifier},\\s*$";
+        pattern = "(?:^|[^A-Za-z0-9_.])${escapeRegex entry.identifier}\\.|(?:^\\s*|[{,]\\s*)${escapeRegex entry.identifier}(?:\\s*,|\\s*\\?)";
         pcre2 = true;
         paths = cfg.scanRoots;
         inherit (cfg) globs;

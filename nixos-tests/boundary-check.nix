@@ -74,7 +74,7 @@ in
   pkgs.runCommand "boundary-check" {inherit passing;} ''
     grep -F 'root/fenced_violation.nix:1:' ${failing}/testBuildFailure.log
     grep -F 'root/generated_violation.nix:1:' ${failing}/testBuildFailure.log
-    grep -F 'flake/hosts_data_violation.nix:2:' ${failing}/testBuildFailure.log
+    grep -F 'flake/hosts_data_violation.nix:1:' ${failing}/testBuildFailure.log
     grep -F 'root/with_pkgs_violation.nix:2:' ${failing}/testBuildFailure.log
     grep -F 'root/deep_path_violation.nix:1:' ${failing}/testBuildFailure.log
     if grep -F 'root/clean.nix' ${failing}/testBuildFailure.log; then exit 1; fi

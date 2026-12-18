@@ -1,1 +1,1 @@
-{...}: import ../../lib/other.nix
+_: import ../../lib/other.nix

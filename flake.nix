@@ -89,8 +89,6 @@
             system,
             ...
           }: {
-            _module.args.pkgs = pkgsFor system;
-
             checks =
               {
                 check-helpers = import ./nixos-tests/check-helpers.nix {inherit inputs pkgs;};

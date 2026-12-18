@@ -1,5 +1,2 @@
-{
-  hostsData,
-  ...
-}:
+{hostsData, ...}:
 hostsData
