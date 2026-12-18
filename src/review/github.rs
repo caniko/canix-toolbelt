@@ -24,6 +24,70 @@ pub enum MergeMethod {
     Rebase,
 }
 
+/// Native branch-protection requirement for guarded merges.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BranchProtection {
+    /// Require strict native branch protection with admin enforcement.
+    StrictRequired,
+    /// Enforce branch protection when configured, and permit unprotected
+    /// target branches while still checking candidate identity, CI checks,
+    /// and the pinned head commit SHA.
+    AllowUnprotected,
+}
+
+/// Minimal authenticated JSON REST transport for repository forge operations.
+pub trait ForgeTransport {
+    /// Execute an HTTP request against a GitHub REST `path` (with or without
+    /// leading `/`). `Ok(None)` indicates HTTP 404.
+    fn api(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, Error>;
+}
+
+/// Summary of a pull request returned by forge PR operations.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PullSummary {
+    /// Pull request number.
+    pub number: u64,
+    /// Current head commit SHA.
+    pub head: String,
+    /// GitHub state (`open` or `closed`).
+    pub state: String,
+    /// Whether the pull request has been merged.
+    pub merged: bool,
+    /// Merge commit SHA reported by GitHub, if any.
+    pub merge_sha: Option<String>,
+    /// Web URL of the pull request.
+    pub url: String,
+}
+
+/// One GitHub Actions workflow run associated with a commit SHA.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct WorkflowRun {
+    /// Repository-relative workflow path (for example `.github/workflows/ci.yaml`).
+    pub path: String,
+    /// Triggering event name (for example `pull_request` or `workflow_dispatch`).
+    pub event: String,
+    /// Run status (`queued`, `in_progress`, `completed`, ...).
+    pub status: String,
+    /// Terminal conclusion (`success`, `failure`, `cancelled`, ...).
+    pub conclusion: Option<String>,
+    /// ISO-8601 creation timestamp.
+    pub created_at: String,
+    /// Web URL for the run.
+    pub html_url: String,
+}
+
+/// Aggregated readiness verdict across a set of expected workflow paths.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "state", content = "workflows", rename_all = "kebab-case")]
+pub enum WorkflowVerdict {
+    /// Every expected workflow completed with a qualifying success newer than any failure.
+    Ready,
+    /// One or more expected workflows have not yet completed or appeared.
+    Pending(Vec<String>),
+    /// One or more expected workflows failed without a newer qualifying success.
+    Failed(Vec<String>),
+}
+
 /// Native GitHub REST transport. Credentials never enter persisted receipts.
 #[derive(Clone)]
 pub struct GitHub {
@@ -52,6 +116,42 @@ impl GitHub {
             retry_at: Arc::new(Mutex::new(None)),
             deadline: None,
         })
+    }
+
+    /// Resolve credentials from `GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
+    ///
+    /// The `gh` CLI is used solely to obtain credentials when environment
+    /// variables are absent; REST owns all API operations.
+    pub fn from_environment() -> Result<Self, Error> {
+        let token = std::env::var("GH_TOKEN")
+            .or_else(|_| std::env::var("GITHUB_TOKEN"))
+            .ok();
+        let token = if let Some(token) = token {
+            token
+        } else {
+            let output = std::process::Command::new("gh")
+                .args(["auth", "token", "--hostname", "github.com"])
+                .output()
+                .map_err(|_| {
+                    Error(
+                        "GitHub authentication missing: provision GH_TOKEN/GITHUB_TOKEN or gh auth login"
+                            .into(),
+                    )
+                })?;
+            if !output.status.success() {
+                return Err(Error(
+                    "GitHub authentication missing: run gh auth login".into(),
+                ));
+            }
+            let mut bytes = zeroize::Zeroizing::new(output.stdout);
+            let token = std::str::from_utf8(&bytes)
+                .map_err(|_| Error("GitHub credential is not UTF-8".into()))?
+                .trim()
+                .to_owned();
+            bytes.clear();
+            token
+        };
+        Self::new(token)
     }
 
     /// Bound the whole collection in addition to each individual HTTP request.
@@ -236,13 +336,32 @@ impl GitHub {
     /// Merge with atomic expected-head protection and strict native branch protection.
     /// A transport error must be reconciled from the PR before any repeat.
     pub fn merge(&mut self, candidate: &Candidate, policy: &Policy) -> Result<Value, Error> {
-        self.merge_with_policy(candidate, Some(policy), true)
+        self.merge_with_policy(
+            candidate,
+            Some(policy),
+            BranchProtection::StrictRequired,
+            true,
+        )
     }
 
     /// Validate CI and native protection without loading or contacting a reviewer.
     /// `apply` performs an explicitly authorized merge; otherwise this is read-only.
     pub fn merge_native(&mut self, candidate: &Candidate, apply: bool) -> Result<Value, Error> {
-        self.merge_with_policy(candidate, None, apply)
+        self.merge_with_policy(candidate, None, BranchProtection::StrictRequired, apply)
+    }
+
+    /// Validate CI and optional native branch protection without a review provider.
+    ///
+    /// Under [`BranchProtection::AllowUnprotected`], a 404 branch-protection
+    /// response is accepted while candidate identity, CI checks, and expected
+    /// head pinning remain enforced.
+    pub fn merge_native_with_protection(
+        &mut self,
+        candidate: &Candidate,
+        protection: BranchProtection,
+        apply: bool,
+    ) -> Result<Value, Error> {
+        self.merge_with_policy(candidate, None, protection, apply)
     }
 
     /// Merge only if GitHub still sees `expected_head` as the PR's head.
@@ -286,6 +405,7 @@ impl GitHub {
         &mut self,
         candidate: &Candidate,
         policy: Option<&Policy>,
+        protection_mode: BranchProtection,
         apply: bool,
     ) -> Result<Value, Error> {
         candidate.validate()?;
@@ -299,40 +419,65 @@ impl GitHub {
             ));
         }
         let pr = PullRequest::parse(&candidate.url)?;
-        let protection = self.get(&format!(
-            "/repos/{}/branches/{}/protection",
-            pr.repository,
-            segment(&candidate.target_branch)
-        ))?;
-        if protection
-            .pointer("/enforce_admins/enabled")
-            .and_then(Value::as_bool)
-            != Some(true)
-        {
-            return Err(Error(
-                "merge protection must apply to administrators as well as contributors".into(),
-            ));
-        }
-        let required = protection
-            .pointer("/required_status_checks")
-            .ok_or_else(|| Error("merge requires strict native status-check protection".into()))?;
-        if required.get("strict").and_then(Value::as_bool) != Some(true) {
-            return Err(Error("merge requires strict up-to-date branch protection; merge-queue/ruleset support needs its own adapter".into()));
-        }
-        if let Some(policy) = policy {
-            let checks = required
-                .get("checks")
-                .and_then(Value::as_array)
-                .ok_or_else(|| Error("protected review-policy check is not configured".into()))?;
-            let policy_app = policy.policy_app_id()?;
-            if !checks.iter().any(|c| {
-                c.get("context").and_then(Value::as_str) == Some("review-policy")
-                    && c.get("app_id").and_then(Value::as_u64) == Some(policy_app)
-            }) {
+        let (prot_status, protection) = self.request(
+            "GET",
+            &format!(
+                "/repos/{}/branches/{}/protection",
+                pr.repository,
+                segment(&candidate.target_branch)
+            ),
+            None,
+        )?;
+        if prot_status == 404 {
+            match protection_mode {
+                BranchProtection::StrictRequired => {
+                    return Err(Error(
+                        "GitHub resource missing or not accessible to this credential".into(),
+                    ));
+                }
+                BranchProtection::AllowUnprotected => {
+                    if policy.is_some() {
+                        return Err(Error(
+                            "merge requires branch protection for the review-policy check".into(),
+                        ));
+                    }
+                }
+            }
+        } else {
+            if protection
+                .pointer("/enforce_admins/enabled")
+                .and_then(Value::as_bool)
+                != Some(true)
+            {
                 return Err(Error(
-                    "merge requires review-policy bound to the configured dedicated policy GitHub App"
-                        .into(),
+                    "merge protection must apply to administrators as well as contributors".into(),
                 ));
+            }
+            let required = protection
+                .pointer("/required_status_checks")
+                .ok_or_else(|| {
+                    Error("merge requires strict native status-check protection".into())
+                })?;
+            if required.get("strict").and_then(Value::as_bool) != Some(true) {
+                return Err(Error("merge requires strict up-to-date branch protection; merge-queue/ruleset support needs its own adapter".into()));
+            }
+            if let Some(policy) = policy {
+                let checks = required
+                    .get("checks")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        Error("protected review-policy check is not configured".into())
+                    })?;
+                let policy_app = policy.policy_app_id()?;
+                if !checks.iter().any(|c| {
+                    c.get("context").and_then(Value::as_str) == Some("review-policy")
+                        && c.get("app_id").and_then(Value::as_u64) == Some(policy_app)
+                }) {
+                    return Err(Error(
+                        "merge requires review-policy bound to the configured dedicated policy GitHub App"
+                            .into(),
+                    ));
+                }
             }
         }
         let blockers = self.checks_required(
@@ -412,6 +557,230 @@ impl GitHub {
             ));
         }
         Ok(())
+    }
+}
+
+impl ForgeTransport for GitHub {
+    fn api(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, Error> {
+        let route = if path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("/{path}")
+        };
+        let (status, value) = self.request(method, &route, body.cloned())?;
+        if status == 404 {
+            Ok(None)
+        } else {
+            Ok(Some(value))
+        }
+    }
+}
+
+fn required_value(value: Option<Value>, what: &str) -> Result<Value, Error> {
+    value.ok_or_else(|| Error(format!("{what} not found")))
+}
+
+fn parse_pull_summary(value: &Value) -> Result<PullSummary, Error> {
+    Ok(PullSummary {
+        number: value["number"]
+            .as_u64()
+            .ok_or_else(|| Error("pull number missing".into()))?,
+        head: value["head"]["sha"]
+            .as_str()
+            .ok_or_else(|| Error("pull head missing".into()))?
+            .to_owned(),
+        state: value["state"]
+            .as_str()
+            .ok_or_else(|| Error("pull state missing".into()))?
+            .to_owned(),
+        merged: value["merged_at"].is_string() || value["merged"].as_bool() == Some(true),
+        merge_sha: value["merge_commit_sha"].as_str().map(str::to_owned),
+        url: value["html_url"].as_str().unwrap_or_default().to_owned(),
+    })
+}
+
+/// Find an existing pull request (open or closed) for `branch` in `owner/repo`.
+pub fn find_pull(
+    forge: &dyn ForgeTransport,
+    repo: &str,
+    branch: &str,
+) -> Result<Option<PullSummary>, Error> {
+    let owner = repo
+        .split('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Error("repository owner missing".into()))?;
+    let head: String =
+        url::form_urlencoded::byte_serialize(format!("{owner}:{branch}").as_bytes()).collect();
+    let list = required_value(
+        forge.api(
+            "GET",
+            &format!("repos/{repo}/pulls?head={head}&state=all&per_page=100"),
+            None,
+        )?,
+        "pull list",
+    )?;
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .next()
+        .map(parse_pull_summary)
+        .transpose()
+}
+
+/// Fetch one pull request summary by number.
+pub fn get_pull(forge: &dyn ForgeTransport, repo: &str, number: u64) -> Result<PullSummary, Error> {
+    parse_pull_summary(&required_value(
+        forge.api("GET", &format!("repos/{repo}/pulls/{number}"), None)?,
+        "pull request",
+    )?)
+}
+
+/// Open a pull request from `branch` into `base`.
+pub fn create_pull(
+    forge: &dyn ForgeTransport,
+    repo: &str,
+    branch: &str,
+    base: &str,
+    title: &str,
+    body: &str,
+) -> Result<PullSummary, Error> {
+    let payload = json!({"title": title, "head": branch, "base": base, "body": body});
+    parse_pull_summary(&required_value(
+        forge.api("POST", &format!("repos/{repo}/pulls"), Some(&payload))?,
+        "created pull request",
+    )?)
+}
+
+/// Close a pull request without merging it.
+pub fn close_pull(forge: &dyn ForgeTransport, repo: &str, number: u64) -> Result<(), Error> {
+    forge.api(
+        "PATCH",
+        &format!("repos/{repo}/pulls/{number}"),
+        Some(&json!({"state": "closed"})),
+    )?;
+    Ok(())
+}
+
+/// Merge a pull request only when GitHub still observes `sha` as its head.
+pub fn merge_pull(
+    forge: &dyn ForgeTransport,
+    repo: &str,
+    number: u64,
+    sha: &str,
+    method: MergeMethod,
+) -> Result<String, Error> {
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Error("merge requires a full commit SHA".into()));
+    }
+    let merge_method = match method {
+        MergeMethod::Merge => "merge",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    };
+    let result = required_value(
+        forge.api(
+            "PUT",
+            &format!("repos/{repo}/pulls/{number}/merge"),
+            Some(&json!({"sha": sha, "merge_method": merge_method})),
+        )?,
+        "merge result",
+    )?;
+    if result["merged"].as_bool() != Some(true) {
+        return Err(Error(format!("GitHub did not merge pull request {number}")));
+    }
+    result["sha"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error("merge sha missing".into()))
+}
+
+/// List GitHub Actions workflow runs for `sha`.
+pub fn workflow_runs(
+    forge: &dyn ForgeTransport,
+    repo: &str,
+    sha: &str,
+) -> Result<Vec<WorkflowRun>, Error> {
+    let value = required_value(
+        forge.api(
+            "GET",
+            &format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100"),
+            None,
+        )?,
+        "workflow runs",
+    )?;
+    Ok(serde_json::from_value(value["workflow_runs"].clone()).unwrap_or_default())
+}
+
+/// Trigger a fresh `workflow_dispatch` run on `branch`.
+pub fn dispatch_workflow(
+    forge: &dyn ForgeTransport,
+    repo: &str,
+    workflow: &str,
+    branch: &str,
+) -> Result<(), Error> {
+    forge.api(
+        "POST",
+        &format!("repos/{repo}/actions/workflows/{workflow}/dispatches"),
+        Some(&json!({"ref": branch})),
+    )?;
+    Ok(())
+}
+
+/// List repository Actions secret names.
+pub fn secret_names(forge: &dyn ForgeTransport, repo: &str) -> Result<Vec<String>, Error> {
+    let value = required_value(
+        forge.api(
+            "GET",
+            &format!("repos/{repo}/actions/secrets?per_page=100"),
+            None,
+        )?,
+        "repository secrets",
+    )?;
+    Ok(value["secrets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["name"].as_str().map(str::to_owned))
+        .collect())
+}
+
+/// Evaluate workflow readiness across `expected` workflow file paths.
+///
+/// Any in-flight or absent expected workflow yields [`WorkflowVerdict::Pending`].
+/// Once every run completes, a qualifying success (`success`, `skipped`, or
+/// `neutral`) newer than any failure satisfies the workflow; cancelled runs are
+/// ignored once a qualifying success exists.
+pub fn workflow_verdict(runs: &[WorkflowRun], expected: &[String]) -> WorkflowVerdict {
+    let mut pending = Vec::new();
+    let mut failed = Vec::new();
+    for path in expected {
+        let mine: Vec<_> = runs.iter().filter(|r| &r.path == path).collect();
+        let success = |r: &&&WorkflowRun| {
+            matches!(
+                r.conclusion.as_deref(),
+                Some("success" | "skipped" | "neutral")
+            )
+        };
+        let latest_success = mine.iter().filter(success).map(|r| &r.created_at).max();
+        let latest_failure = mine
+            .iter()
+            .filter(|r| r.status == "completed" && !success(r))
+            .filter(|r| latest_success.is_none() || r.conclusion.as_deref() != Some("cancelled"))
+            .map(|r| &r.created_at)
+            .max();
+        if mine.is_empty() || mine.iter().any(|r| r.status != "completed") {
+            pending.push(path.clone());
+        } else if latest_success.is_none() || latest_failure > latest_success {
+            failed.push(path.clone());
+        }
+    }
+    if !failed.is_empty() {
+        WorkflowVerdict::Failed(failed)
+    } else if !pending.is_empty() {
+        WorkflowVerdict::Pending(pending)
+    } else {
+        WorkflowVerdict::Ready
     }
 }
 
@@ -1746,5 +2115,75 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("credit limit"));
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn merge_native_allows_unprotected_branch_when_explicitly_opted_in() {
+        let cand = candidate();
+        let pr_json = json!({
+            "html_url": cand.url,
+            "head": {"sha": cand.head, "ref": cand.source_branch, "repo": {"full_name": cand.source_repository}},
+            "base": {"sha": cand.base, "ref": cand.target_branch},
+            "draft": false,
+            "state": "open",
+            "merge_commit_sha": null
+        });
+        let passing_run = json!({
+            "check_runs": [{
+                "id": 1,
+                "name": "ci",
+                "head_sha": cand.head,
+                "status": "completed",
+                "conclusion": "success",
+                "app": {"id": 15368}
+            }]
+        });
+        let (mut github, handle) = server(vec![
+            (200, pr_json.clone()),
+            (404, json!({"message": "Branch not protected"})),
+            (404, json!({"message": "Branch not protected"})),
+            (200, passing_run),
+            (200, pr_json.clone()),
+            (200, json!([])),
+            (200, pr_json.clone()),
+            (200, pr_json),
+            (200, json!({"merged": true, "sha": "c".repeat(40)})),
+        ]);
+        let merged = github
+            .merge_native_with_protection(&cand, BranchProtection::AllowUnprotected, true)
+            .unwrap();
+        assert_eq!(merged["merged"].as_bool(), Some(true));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn workflow_verdict_ignores_cancelled_runs_once_newer_success_exists() {
+        let expected = vec![".github/workflows/ci.yaml".to_owned()];
+        let cancelled_and_success = vec![
+            WorkflowRun {
+                path: ".github/workflows/ci.yaml".to_owned(),
+                event: "push".to_owned(),
+                status: "completed".to_owned(),
+                conclusion: Some("cancelled".to_owned()),
+                created_at: "2026-12-18T00:01:00Z".to_owned(),
+                html_url: "https://example.test/1".to_owned(),
+            },
+            WorkflowRun {
+                path: ".github/workflows/ci.yaml".to_owned(),
+                event: "pull_request".to_owned(),
+                status: "completed".to_owned(),
+                conclusion: Some("success".to_owned()),
+                created_at: "2026-12-18T00:00:00Z".to_owned(),
+                html_url: "https://example.test/2".to_owned(),
+            },
+        ];
+        assert_eq!(
+            workflow_verdict(&cancelled_and_success, &expected),
+            WorkflowVerdict::Ready
+        );
+        assert_eq!(
+            workflow_verdict(&[], &expected),
+            WorkflowVerdict::Pending(expected.clone())
+        );
     }
 }

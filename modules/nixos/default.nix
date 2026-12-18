@@ -35,12 +35,14 @@
   # Services
   betterdesk-server = ./services/betterdesk-server.nix;
   attic-cache-client = ./services/attic-cache-client.nix;
+  attic-client = ./services/attic-cache-client.nix;
   attic-projects-registry = ./services/attic-projects-registry.nix;
   atticd-preset = ./services/atticd-preset.nix;
   build-memory-probe = ./services/build-memory-probe.nix;
   build-train = import ./services/build-train.nix {inherit fleetixBuildTrain;};
   caddy-base = ./services/caddy-base.nix;
   caddy-service-registry = ./services/caddy-service-registry.nix;
+  caddy-vector-logs = ./services/caddy-vector-logs.nix;
   dev-agent-isolation = ./services/dev-agent-isolation.nix;
   dev-oom-guard = ./services/dev-oom-guard.nix;
   executor-admission = ./services/executor-admission.nix;

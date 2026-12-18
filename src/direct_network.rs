@@ -1082,12 +1082,10 @@ fn reconcile(policy: &Policy, state: &mut State) -> Result<()> {
         state.snapshot = Some(snapshot);
     }
     let cgroups = active_cgroups(policy);
-    let present = Command::new(&policy.nft)
-        .args(["list", "table", "inet", NFT_TABLE])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?
-        .success();
+    // Dumping rules resolves socket cgroup IDs by walking the cgroup tree.
+    // Read only the table inventory on the readiness path.
+    let tables = json(&policy.nft, &["-j", "list", "tables", "inet"])?;
+    let present = nft_table_present(&tables, "inet", NFT_TABLE)?;
     if !state.nft_present || !present || cgroups != state.cgroups || devices != state.devices {
         let paths = cgroups.keys().cloned().collect::<Vec<_>>();
         output(
@@ -1101,6 +1099,14 @@ fn reconcile(policy: &Policy, state: &mut State) -> Result<()> {
     }
     let servers = dns_servers(policy, &devices, &links)?;
     sync_dns_servers(policy, state, &servers)
+}
+
+fn nft_table_present(tables: &Value, family: &str, name: &str) -> Result<bool> {
+    Ok(tables["nftables"]
+        .as_array()
+        .ok_or_else(|| invalid("invalid nft table inventory"))?
+        .iter()
+        .any(|entry| entry["table"]["family"] == family && entry["table"]["name"] == name))
 }
 
 fn read_authorized_request(
@@ -1553,5 +1559,19 @@ mod tests {
             client.read_to_string(&mut response).unwrap();
             assert_eq!(response, "not-ready\n");
         }
+    }
+
+    #[test]
+    fn nft_table_inventory_checks_family_and_name() {
+        let inventory = serde_json::json!({
+            "nftables": [
+                {"metainfo": {"version": "1.1.0"}},
+                {"table": {"family": "inet", "name": NFT_TABLE, "handle": 1}}
+            ]
+        });
+        assert!(nft_table_present(&inventory, "inet", NFT_TABLE).unwrap());
+        assert!(!nft_table_present(&inventory, "ip", NFT_TABLE).unwrap());
+        assert!(!nft_table_present(&inventory, "inet", "other").unwrap());
+        assert!(nft_table_present(&serde_json::json!({}), "inet", NFT_TABLE).is_err());
     }
 }

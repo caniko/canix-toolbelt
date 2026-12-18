@@ -95,28 +95,7 @@ pub struct MergeArgs {
 /// Resolve credentials through environment or the existing GitHub auth owner.
 /// The auth frontend is used only to retrieve credentials; REST owns operations.
 pub fn github_from_environment() -> Result<GitHub, Error> {
-    let token = std::env::var("GH_TOKEN")
-        .or_else(|_| std::env::var("GITHUB_TOKEN"))
-        .ok();
-    let token = if let Some(token) = token {
-        token
-    } else {
-        let output = Command::new("gh").args(["auth", "token", "--hostname", "github.com"]).output()
-            .map_err(|_| Error("GitHub authentication missing: provision GH_TOKEN/GITHUB_TOKEN or gh auth login".into()))?;
-        if !output.status.success() {
-            return Err(Error(
-                "GitHub authentication missing: run gh auth login".into(),
-            ));
-        }
-        let mut bytes = zeroize::Zeroizing::new(output.stdout);
-        let token = std::str::from_utf8(&bytes)
-            .map_err(|_| Error("GitHub credential is not UTF-8".into()))?
-            .trim()
-            .to_owned();
-        bytes.clear();
-        token
-    };
-    GitHub::new(token)
+    GitHub::from_environment()
 }
 
 /// Load user/deployment policy. Repository source branches never supply defaults.

@@ -8,7 +8,11 @@ pub use model::*;
 mod engine;
 pub use engine::*;
 mod github;
-pub use github::{GitHub, GreptileGitHub, MergeMethod};
+pub use github::{
+    BranchProtection, ForgeTransport, GitHub, GreptileGitHub, MergeMethod, PullSummary,
+    WorkflowRun, WorkflowVerdict, close_pull, create_pull, dispatch_workflow, find_pull, get_pull,
+    merge_pull, secret_names, workflow_runs, workflow_verdict,
+};
 
 /// Select exactly the configured provider/transport. Historical Greptile is
 /// available only when explicitly selected.

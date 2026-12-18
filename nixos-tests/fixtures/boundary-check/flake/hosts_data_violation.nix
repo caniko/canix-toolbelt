@@ -1,0 +1,5 @@
+{
+  hostsData,
+  ...
+}:
+hostsData
