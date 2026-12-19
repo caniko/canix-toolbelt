@@ -11,35 +11,37 @@
   networkTypes = import ../../../lib/network-types.nix {inherit lib;};
   inherit (lib) mkIf mkOption types;
 
-  hosts = lib.mapAttrs (_: host: let
-    provider = dns.providers.${host.provider} or null;
-    meta =
-      if provider == null
-      then null
-      else providers.${provider.kind};
-    fqdn = dnsLib.normalizeHostname lib host.fqdn;
-    zone = dnsLib.zoneForHost {
-      inherit lib fqdn;
-      zones = builtins.attrNames dns.zones;
-    };
-    path =
-      if provider == null
-      then null
-      else if provider.ddnsTokenPath != null
-      then provider.ddnsTokenPath
-      else provider.token.secretPath;
-  in
-    host // {inherit meta fqdn zone path;})
-  cfg.hosts;
-  ready = lib.filterAttrs (_: host:
-    host.meta
-    != null
-    && host.path != null
-    && host.families != []
-    && host.zone != null
-    && (!host.proxied || host.meta.supportsProxy)
-    && builtins.elem host.provider [dns.zones.${host.zone}.provider dns.zones.${host.zone}.migrateTo])
-  hosts;
+  hosts =
+    lib.mapAttrs (_: host: let
+      provider = dns.providers.${host.provider} or null;
+      meta =
+        if provider == null
+        then null
+        else providers.${provider.kind};
+      fqdn = dnsLib.normalizeHostname lib host.fqdn;
+      zone = dnsLib.zoneForHost {
+        inherit lib fqdn;
+        zones = builtins.attrNames dns.zones;
+      };
+      path =
+        if provider == null
+        then null
+        else if provider.ddnsTokenPath != null
+        then provider.ddnsTokenPath
+        else provider.token.secretPath;
+    in
+      host // {inherit meta fqdn zone path;})
+    cfg.hosts;
+  ready =
+    lib.filterAttrs (_: host:
+      host.meta
+      != null
+      && host.path != null
+      && host.families != []
+      && host.zone != null
+      && (!host.proxied || host.meta.supportsProxy)
+      && builtins.elem host.provider [dns.zones.${host.zone}.provider dns.zones.${host.zone}.migrateTo])
+    hosts;
   cloudflare = lib.filterAttrs (_: host: host.meta.ddnsKind == "cloudflare") ready;
   others = lib.filterAttrs (_: host: host.meta.ddnsKind != "cloudflare") ready;
   cloudflarePaths = lib.unique (map (host: host.path) (lib.attrValues cloudflare));
@@ -176,15 +178,16 @@ in {
             Environment = ["${name}_FILE=%d/${name}"];
           };
         };
-      timers = lib.mapAttrs' (id: _:
-        lib.nameValuePair "dns-ddns-${id}" {
-          wantedBy = ["timers.target"];
-          timerConfig = {
-            OnBootSec = "30s";
-            OnUnitInactiveSec = "5min";
-          };
-        })
-      others;
+      timers =
+        lib.mapAttrs' (id: _:
+          lib.nameValuePair "dns-ddns-${id}" {
+            wantedBy = ["timers.target"];
+            timerConfig = {
+              OnBootSec = "30s";
+              OnUnitInactiveSec = "5min";
+            };
+          })
+        others;
     };
   };
 }

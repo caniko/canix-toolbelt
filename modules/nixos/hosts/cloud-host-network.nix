@@ -10,8 +10,8 @@
   renderFamily = family: settings:
     {inherit (settings) method;}
     // lib.listToAttrs (lib.imap1 (index: address:
-      lib.nameValuePair "address${toString index}" address)
-    settings.addresses)
+        lib.nameValuePair "address${toString index}" address)
+      settings.addresses)
     // optionalAttrs (settings.dns != []) {dns = lib.concatStringsSep ";" settings.dns;}
     // optionalAttrs (settings.gateway != null) {
       route1 = "${

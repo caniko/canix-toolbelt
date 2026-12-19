@@ -62,13 +62,14 @@
     hostToggles ? {},
     deviceType,
   }: {
-    canix-toolbelt.profiles = lib.mapAttrs (profileName: toggle:
-      assert assertToggle {inherit hostName profileName toggle deviceType;}; {
-        inherit (toggle) description;
-        default = toggle.enable;
-        specialisations = toggle.specialisations or {};
-      })
-    hostToggles;
+    canix-toolbelt.profiles =
+      lib.mapAttrs (profileName: toggle:
+        assert assertToggle {inherit hostName profileName toggle deviceType;}; {
+          inherit (toggle) description;
+          default = toggle.enable;
+          specialisations = toggle.specialisations or {};
+        })
+      hostToggles;
   };
 
   mkProfileTransitionCheck = {

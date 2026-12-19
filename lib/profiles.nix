@@ -10,7 +10,8 @@
     assert lib.assertMsg (builtins.match "[A-Za-z0-9._-]+" profile != null) "profiles.mkTransitionCheck: invalid profile name `${profile}`";
     assert lib.assertMsg ((fromEnabled == null) == (toEnabled == null)) "profiles.mkTransitionCheck: fromEnabled and toEnabled must be supplied together";
     assert lib.assertMsg (fromEnabled == null || builtins.isBool fromEnabled) "profiles.mkTransitionCheck: fromEnabled must be a boolean";
-    assert lib.assertMsg (toEnabled == null || builtins.isBool toEnabled) "profiles.mkTransitionCheck: toEnabled must be a boolean"; let
+    assert lib.assertMsg (toEnabled == null || builtins.isBool toEnabled) "profiles.mkTransitionCheck: toEnabled must be a boolean";
+    let
       currentValue =
         if fromEnabled == null
         then currentDefault

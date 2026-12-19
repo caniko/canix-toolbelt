@@ -142,8 +142,8 @@ in {
     # `builtins.readFile ~/.ssh/id_ed25519`); disabling IFD does not stop that,
     # so the otherwise allowed evaluation prefixes prompt for them.
     ++ wrapped queryWrappers (lib.concatMap (prefix:
-      lib.concatMap (flag: ["${prefix}*${flag} *" "${prefix}*${flag}"]) ["--expr" "--apply" "--file" "-f" "-E"])
-    evaluationPrefixes)
+        lib.concatMap (flag: ["${prefix}*${flag} *" "${prefix}*${flag}"]) ["--expr" "--apply" "--file" "-f" "-E"])
+      evaluationPrefixes)
     ++ lib.optionals storeAddAsk [
       "nix store add *"
       "nix store add-file *"
@@ -165,58 +165,58 @@ in {
     # store paths through an expression/file, add hash-qualified flake targets
     # or repair. These are command-shape globs, not an argv validator.
     ++ wrapped queryWrappers (lib.concatMap (prefix:
-      map (flag: "${prefix}*${flag}*") [
-        # A trailing ` *` also matches no argument in OpenCode. Require
-        # one character after a separator so the exact-path form stays safe.
-        " ?"
-        "\t?"
-        "\n?"
-        "^"
-        "$"
-        "`"
-        "/"
-        "%"
-        "="
-        " --expr"
-        " --file"
-        " -f"
-        " --stdin"
-        " --inputs-from"
-        " --override-flake"
-        " --override-input"
-        " --repair"
-        " --allow-import-from-derivation"
-        "#"
-      ])
-    storeMetadataPrefixes)
+        map (flag: "${prefix}*${flag}*") [
+          # A trailing ` *` also matches no argument in OpenCode. Require
+          # one character after a separator so the exact-path form stays safe.
+          " ?"
+          "\t?"
+          "\n?"
+          "^"
+          "$"
+          "`"
+          "/"
+          "%"
+          "="
+          " --expr"
+          " --file"
+          " -f"
+          " --stdin"
+          " --inputs-from"
+          " --override-flake"
+          " --override-input"
+          " --repair"
+          " --allow-import-from-derivation"
+          "#"
+        ])
+      storeMetadataPrefixes)
     ++ wrapped queryWrappers (map (prefix: "${prefix}.*") storeMetadataPrefixes)
     ++ wrapped queryWrappers (lib.concatMap (prefix:
-      map (flag: "${prefix}*${flag}*") [
-        "--realise"
-        "--force-realise"
-        "--use-output"
-        "-r "
-        "--delete"
-        "--gc"
-        "--import"
-        "--restore"
-        "--repair"
-        "--load-db"
-        "--register-validity"
-        "--serve"
-      ])
-    storeQueryPrefixes)
+        map (flag: "${prefix}*${flag}*") [
+          "--realise"
+          "--force-realise"
+          "--use-output"
+          "-r "
+          "--delete"
+          "--gc"
+          "--import"
+          "--restore"
+          "--repair"
+          "--load-db"
+          "--register-validity"
+          "--serve"
+        ])
+      storeQueryPrefixes)
     # `-f`/`-u` are the short --force-realise/--use-output spellings, also
     # inside short-flag clusters such as `-Rf`.
     # ponytail: clusters of up to three letters; longer ones need a real argv check.
     ++ wrapped queryWrappers (lib.concatMap (prefix:
-      lib.concatMap (flag: ["${prefix}*${flag} *" "${prefix}*${flag}"]) [
-        "-f"
-        "-?f"
-        "-??f"
-        "-u"
-        "-?u"
-        "-??u"
-      ])
-    storeQueryPrefixes);
+        lib.concatMap (flag: ["${prefix}*${flag} *" "${prefix}*${flag}"]) [
+          "-f"
+          "-?f"
+          "-??f"
+          "-u"
+          "-?u"
+          "-??u"
+        ])
+      storeQueryPrefixes);
 }

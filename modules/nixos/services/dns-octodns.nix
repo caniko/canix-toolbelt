@@ -756,18 +756,20 @@
       dnsGenerate.sync {
         dnsConfig = validatedDnsConfig;
         extraGlobalConfig.processors.drop-ignored.class = "canix_octodns_drop_ignored.DropIgnoredRecordsProcessor";
-        zones = mapAttrs (name: zone:
-          legacyZones.${name}
-          // {
-            targets = zoneTargets zone;
-            processors = ["drop-ignored"];
-          })
-        effectiveZones;
-        providers = mapAttrs (_: provider:
-          {inherit (provider) kind settings;}
-          // {token = renderToken provider.token;}
-          // lib.optionalAttrs (provider.minTtlOverride != null) {inherit (provider) minTtlOverride;})
-        activeProviders;
+        zones =
+          mapAttrs (name: zone:
+            legacyZones.${name}
+            // {
+              targets = zoneTargets zone;
+              processors = ["drop-ignored"];
+            })
+          effectiveZones;
+        providers =
+          mapAttrs (_: provider:
+            {inherit (provider) kind settings;}
+            // {token = renderToken provider.token;}
+            // lib.optionalAttrs (provider.minTtlOverride != null) {inherit (provider) minTtlOverride;})
+          activeProviders;
       }
     else if legacyCloudflareOnly
     then

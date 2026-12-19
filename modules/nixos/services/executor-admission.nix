@@ -72,15 +72,16 @@ in {
           message = "Executor admission policies must have unique /etc file names.";
         }
       ];
-    environment.etc = lib.mapAttrs' (_: entry:
-      lib.nameValuePair entry.fileName {
-        text = builtins.toJSON {
-          version = 1;
-          accepting = entry.accepting && (entry.profile == null || (profiles.${entry.profile}.enable or false));
-        };
-        mode = "0444";
-      })
-    active;
+    environment.etc =
+      lib.mapAttrs' (_: entry:
+        lib.nameValuePair entry.fileName {
+          text = builtins.toJSON {
+            version = 1;
+            accepting = entry.accepting && (entry.profile == null || (profiles.${entry.profile}.enable or false));
+          };
+          mode = "0444";
+        })
+      active;
     # No unit dependencies or restart triggers reference the changing file.
     # The executor owns the request-time read and idempotent drain semantics.
     canix-toolbelt.activation.contracts = lib.mkMerge (lib.mapAttrsToList (_: entry: {

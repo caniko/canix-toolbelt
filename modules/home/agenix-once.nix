@@ -13,8 +13,8 @@
   # leaves an unchanged dependent stopped; Wants= + After= is enough.
   hard = ["Requires" "Requisite" "BindsTo" "PartOf"];
   offenders = lib.attrNames (lib.filterAttrs (_: unit:
-    lib.any (key: lib.elem "agenix.service" (lib.toList (unit.Unit.${key} or []))) hard)
-  config.systemd.user.services);
+      lib.any (key: lib.elem "agenix.service" (lib.toList (unit.Unit.${key} or []))) hard)
+    config.systemd.user.services);
 in {
   options.canix-toolbelt.agenix-once = {
     enable = lib.mkEnableOption "decrypting Home Manager agenix secrets once per generation (RemainAfterExit) while rejecting hard systemd dependencies on agenix.service";

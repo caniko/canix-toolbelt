@@ -4,13 +4,13 @@
   # Metadata discovery still follows its package lib directory.
   browser = pkgs.runCommand "floorp-wrapper-fixture" {} ''
     mkdir -p "$out/bin"
-    ln -s ${pkgs.floorp-bin}/lib "$out/lib"
+    ln -s ${pkgs.firefox}/lib "$out/lib"
     cat > "$out/bin/floorp" <<'PY'
     #!${pkgs.lib.getExe python}
     import json, os, sys
     with open(os.environ["BROWSER_WRAPPER_RECEIPT"], "w") as receipt:
         json.dump([sys.argv[1:], os.environ["BROWSER_WRAPPER_ENV"]], receipt)
-    os.execv(${builtins.toJSON (pkgs.lib.getExe pkgs.floorp-bin)}, [${builtins.toJSON (pkgs.lib.getExe pkgs.floorp-bin)}, *sys.argv[1:]])
+    os.execv(${builtins.toJSON (pkgs.lib.getExe pkgs.firefox)}, [${builtins.toJSON (pkgs.lib.getExe pkgs.firefox)}, *sys.argv[1:]])
     PY
     chmod +x "$out/bin/floorp"
   '';

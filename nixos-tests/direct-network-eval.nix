@@ -30,131 +30,128 @@
         }
       ];
     }).config;
-  inherit
-    ((import "${pkgs.path}/nixos/lib/eval-config.nix" {
-      system = pkgs.stdenv.hostPlatform.system;
-      modules = [
-        inputs.home-manager.nixosModules.home-manager
-        ../modules/nixos/networking/direct-network.nix
-        custodyGuard
-        {
-          users.users.operator = {
-            isNormalUser = true;
-            uid = 1000;
-          };
-          systemd.slices.canix-background.sliceConfig.MemoryMax = "4G";
-          systemd.services.backup.serviceConfig = {
-            User = "operator";
+  inherit ((import "${pkgs.path}/nixos/lib/eval-config.nix" {
+    system = pkgs.stdenv.hostPlatform.system;
+    modules = [
+      inputs.home-manager.nixosModules.home-manager
+      ../modules/nixos/networking/direct-network.nix
+      custodyGuard
+      {
+        users.users.operator = {
+          isNormalUser = true;
+          uid = 1000;
+        };
+        systemd.slices.canix-background.sliceConfig.MemoryMax = "4G";
+        systemd.services.backup.serviceConfig = {
+          User = "operator";
+          ExecStart = "${pkgs.coreutils}/bin/true";
+          ExecStartPre = "${pkgs.coreutils}/bin/true";
+          Slice = "canix-background.slice";
+          MemoryMax = "1G";
+        };
+        systemd.services.rooted.serviceConfig = {
+          RootDirectory = "/srv/rooted";
+          User = "nobody";
+          ExecStart = "/bin/true";
+          ExecStartPre = ["/bin/test -e /inside-root"];
+          ExecStartPost = "/bin/test -e /inside-root";
+          BindReadOnlyPaths = ["/srv/rooted-data:/data"];
+          MemoryMax = "64M";
+        };
+        systemd.services.rooted.unitConfig = {
+          StartLimitIntervalSec = "30s";
+          StartLimitBurst = 2;
+        };
+        systemd.services.imaged.serviceConfig = {
+          RootImage = "/srv/root.img";
+          ExecStart = "/bin/true";
+          ExecStartPre = ["/bin/test -e /inside-image"];
+        };
+        systemd.services.host-controls.serviceConfig = {
+          RootImage = "/srv/unprepared.img";
+          RootDirectoryStartOnly = true;
+          ExecStart = "/bin/true";
+          ExecStartPre = "${pkgs.coreutils}/bin/true";
+        };
+        systemd.services.reset.serviceConfig = {
+          ExecStart = "${pkgs.coreutils}/bin/true";
+          ExecStartPre = ["/bin/false" "" "/bin/false" " " "/bin/true"];
+        };
+        systemd.services.scalar-reset.serviceConfig = {
+          ExecStart = "${pkgs.coreutils}/bin/true";
+          ExecStartPre = "";
+        };
+        home-manager.users.operator = {
+          home.stateVersion = "24.11";
+          systemd.user.services.backend.Service = {
             ExecStart = "${pkgs.coreutils}/bin/true";
             ExecStartPre = "${pkgs.coreutils}/bin/true";
-            Slice = "canix-background.slice";
-            MemoryMax = "1G";
+            Slice = "app-amc.slice";
+            MemoryMax = "2G";
           };
-          systemd.services.rooted.serviceConfig = {
-            RootDirectory = "/srv/rooted";
-            User = "nobody";
+          systemd.user.services.backend-list.Service = {
+            ExecStart = "${pkgs.coreutils}/bin/true";
+            ExecStartPre = ["${pkgs.coreutils}/bin/true" "${pkgs.coreutils}/bin/false"];
+          };
+          systemd.user.services.desktop.Service = {
+            ExecStart = "${pkgs.coreutils}/bin/true";
+            ExecStartPre = "${pkgs.coreutils}/bin/true";
+          };
+          systemd.user.services.rooted.Service = {
+            RootDirectory = "/srv/user-root";
             ExecStart = "/bin/true";
-            ExecStartPre = ["/bin/test -e /inside-root"];
+            ExecStartPre = "/bin/test -e /inside-root";
             ExecStartPost = "/bin/test -e /inside-root";
-            BindReadOnlyPaths = ["/srv/rooted-data:/data"];
+            BindReadOnlyPaths = ["/srv/user-data:/data"];
             MemoryMax = "64M";
+            Restart = "on-failure";
           };
-          systemd.services.rooted.unitConfig = {
-            StartLimitIntervalSec = "30s";
-            StartLimitBurst = 2;
-          };
-          systemd.services.imaged.serviceConfig = {
-            RootImage = "/srv/root.img";
+          systemd.user.services.imaged.Service = {
+            RootImage = "/srv/user-root.img";
             ExecStart = "/bin/true";
             ExecStartPre = ["/bin/test -e /inside-image"];
           };
-          systemd.services.host-controls.serviceConfig = {
-            RootImage = "/srv/unprepared.img";
-            RootDirectoryStartOnly = true;
+          systemd.user.services.host-controls.Service = {
+            RootImage = "/srv/user-unprepared.img";
+            RootDirectoryStartOnly = "yes";
             ExecStart = "/bin/true";
             ExecStartPre = "${pkgs.coreutils}/bin/true";
           };
-          systemd.services.reset.serviceConfig = {
+          systemd.user.services.reset.Service = {
             ExecStart = "${pkgs.coreutils}/bin/true";
             ExecStartPre = ["/bin/false" "" "/bin/false" " " "/bin/true"];
           };
-          systemd.services.scalar-reset.serviceConfig = {
+          systemd.user.services.scalar-reset.Service = {
             ExecStart = "${pkgs.coreutils}/bin/true";
             ExecStartPre = "";
           };
-          home-manager.users.operator = {
-            home.stateVersion = "24.11";
-            systemd.user.services.backend.Service = {
-              ExecStart = "${pkgs.coreutils}/bin/true";
-              ExecStartPre = "${pkgs.coreutils}/bin/true";
-              Slice = "app-amc.slice";
-              MemoryMax = "2G";
-            };
-            systemd.user.services.backend-list.Service = {
-              ExecStart = "${pkgs.coreutils}/bin/true";
-              ExecStartPre = ["${pkgs.coreutils}/bin/true" "${pkgs.coreutils}/bin/false"];
-            };
-            systemd.user.services.desktop.Service = {
-              ExecStart = "${pkgs.coreutils}/bin/true";
-              ExecStartPre = "${pkgs.coreutils}/bin/true";
-            };
-            systemd.user.services.rooted.Service = {
-              RootDirectory = "/srv/user-root";
-              ExecStart = "/bin/true";
-              ExecStartPre = "/bin/test -e /inside-root";
-              ExecStartPost = "/bin/test -e /inside-root";
-              BindReadOnlyPaths = ["/srv/user-data:/data"];
-              MemoryMax = "64M";
-              Restart = "on-failure";
-            };
-            systemd.user.services.imaged.Service = {
-              RootImage = "/srv/user-root.img";
-              ExecStart = "/bin/true";
-              ExecStartPre = ["/bin/test -e /inside-image"];
-            };
-            systemd.user.services.host-controls.Service = {
-              RootImage = "/srv/user-unprepared.img";
-              RootDirectoryStartOnly = "yes";
-              ExecStart = "/bin/true";
-              ExecStartPre = "${pkgs.coreutils}/bin/true";
-            };
-            systemd.user.services.reset.Service = {
-              ExecStart = "${pkgs.coreutils}/bin/true";
-              ExecStartPre = ["/bin/false" "" "/bin/false" " " "/bin/true"];
-            };
-            systemd.user.services.scalar-reset.Service = {
-              ExecStart = "${pkgs.coreutils}/bin/true";
-              ExecStartPre = "";
-            };
-            systemd.user.slices.app-amc.Slice.MemoryMax = "3G";
+          systemd.user.slices.app-amc.Slice.MemoryMax = "3G";
+        };
+        canix-toolbelt.networking.directNetwork = {
+          enable = true;
+          package = pkgs.hello;
+          systemServices.backup = "canix-background.slice";
+          systemServices.rooted = "canix-background.slice";
+          systemServices.imaged = "canix-background.slice";
+          systemServices.host-controls = "canix-background.slice";
+          systemServices.reset = "canix-background.slice";
+          systemServices.scalar-reset = "canix-background.slice";
+          users.operator = {
+            services.backend = "app-amc.slice";
+            services.backend-list = "app-amc.slice";
+            services.rooted = "app-amc.slice";
+            services.imaged = "app-amc.slice";
+            services.host-controls = "app-amc.slice";
+            services.reset = "app-amc.slice";
+            services.scalar-reset = "app-amc.slice";
+            slices = ["agent-tools.slice"];
           };
-          canix-toolbelt.networking.directNetwork = {
-            enable = true;
-            package = pkgs.hello;
-            systemServices.backup = "canix-background.slice";
-            systemServices.rooted = "canix-background.slice";
-            systemServices.imaged = "canix-background.slice";
-            systemServices.host-controls = "canix-background.slice";
-            systemServices.reset = "canix-background.slice";
-            systemServices.scalar-reset = "canix-background.slice";
-            users.operator = {
-              services.backend = "app-amc.slice";
-              services.backend-list = "app-amc.slice";
-              services.rooted = "app-amc.slice";
-              services.imaged = "app-amc.slice";
-              services.host-controls = "app-amc.slice";
-              services.reset = "app-amc.slice";
-              services.scalar-reset = "app-amc.slice";
-              slices = ["agent-tools.slice"];
-            };
-            directInterfaces = ["wg-home"];
-            dnsZones."vpn.example.test" = "10.123.0.1";
-          };
-        }
-      ];
-    }))
-    config
-    ;
+          directInterfaces = ["wg-home"];
+          dnsZones."vpn.example.test" = "198.51.100.1";
+        };
+      }
+    ];
+  })) config;
   home = config.home-manager.users.operator;
   # Decode a fixture projection, rather than using executable store-context
   # strings as a dependency-free runtime input to builtins.fromJSON.

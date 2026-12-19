@@ -12,20 +12,22 @@
   fleetix = inputs.fleetix.lib or (throw "gatusDiscovery requires inputs.fleetix.lib");
   enabled = lib.filterAttrs (_: instance: instance.enable) cfg;
   discovered = lib.filterAttrs (_: instance: instance.selection != null) enabled;
-  inventories = lib.mapAttrs (_: instance:
-    fleetix.gatus.inventory {
-      inherit (discovery) topology domains defaultDomain;
-      hostName = config.networking.hostName;
-      inherit (instance.selection) domain includeInternal;
-    })
-  discovered;
+  inventories =
+    lib.mapAttrs (_: instance:
+      fleetix.gatus.inventory {
+        inherit (discovery) topology domains defaultDomain;
+        hostName = config.networking.hostName;
+        inherit (instance.selection) domain includeInternal;
+      })
+    discovered;
   coverage = fleetix.gatus.coverage {inherit (discovery) topology;};
-  expectedChecks = lib.concatMap (service: let
-    profile = discovery.topology.services.catalog.${service};
-  in
-    lib.optionals ((profile.lifecycle or "active") == "active")
-    (map (id: "${service}/${id}") (builtins.attrNames (profile.health or {}))))
-  (builtins.attrNames (discovery.topology.services.catalog or {}));
+  expectedChecks =
+    lib.concatMap (service: let
+      profile = discovery.topology.services.catalog.${service};
+    in
+      lib.optionals ((profile.lifecycle or "active") == "active")
+      (map (id: "${service}/${id}") (builtins.attrNames (profile.health or {}))))
+    (builtins.attrNames (discovery.topology.services.catalog or {}));
   selectedChecks = lib.concatMap (inventory: map (check: "${check.service}/${check.id}") inventory.monitors) (builtins.attrValues inventories);
   button = types.submodule {
     options = {
@@ -305,52 +307,54 @@ in {
             message = "gatusInstances.${name}: every alert must have a non-empty string type.";
           }
           {
-            assertion = lib.all (alert:
-              !validAlertType alert
-              || (alert.enabled or true) == false
-              || (let
-                provider = i.alerting.${alert.type} or null;
-              in
-                builtins.isAttrs provider && provider != {}))
-            alerts;
+            assertion =
+              lib.all (alert:
+                !validAlertType alert
+                || (alert.enabled or true) == false
+                || (let
+                  provider = i.alerting.${alert.type} or null;
+                in
+                  builtins.isAttrs provider && provider != {}))
+              alerts;
             message = "gatusInstances.${name}: every enabled alert must reference a non-empty provider attrset in alerting.";
           }
         ])
         enabled);
-    systemd.services = lib.mapAttrs' (name: instance: let
-      envFiles = lib.optional (instance.environmentFile != null) instance.environmentFile ++ instance.environmentFiles;
-    in
-      lib.nameValuePair "gatus-${name}" {
-        description = "Gatus dashboard ${name}";
-        after = ["network-online.target"];
-        requires = ["network-online.target"];
-        wantedBy = ["multi-user.target"];
-        serviceConfig =
-          {
-            DynamicUser = true;
-            User = "gatus-${name}";
-            Group = "gatus-${name}";
-            Type = "simple";
-            Restart = "on-failure";
-            ExecStart = lib.getExe instance.package;
-            StateDirectory = instance.stateDirectory;
-            SyslogIdentifier = "gatus-${name}";
-            NoNewPrivileges = true;
-            LoadCredential = lib.imap0 (index: path: "ca-${toString index}.crt:${path}") instance.trustedCertificateFiles;
-          }
-          // lib.optionalAttrs (envFiles != []) {
-            EnvironmentFile =
-              if instance.environmentFiles == []
-              then instance.environmentFile
-              else envFiles;
-          };
-        environment =
-          {
-            GATUS_CONFIG_PATH = (pkgs.formats.yaml {}).generate "gatus-${name}.yaml" instance.settings;
-            SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-          }
-          // lib.optionalAttrs (instance.trustedCertificateFiles != []) {SSL_CERT_DIR = "%d";};
-      })
-    enabled;
+    systemd.services =
+      lib.mapAttrs' (name: instance: let
+        envFiles = lib.optional (instance.environmentFile != null) instance.environmentFile ++ instance.environmentFiles;
+      in
+        lib.nameValuePair "gatus-${name}" {
+          description = "Gatus dashboard ${name}";
+          after = ["network-online.target"];
+          requires = ["network-online.target"];
+          wantedBy = ["multi-user.target"];
+          serviceConfig =
+            {
+              DynamicUser = true;
+              User = "gatus-${name}";
+              Group = "gatus-${name}";
+              Type = "simple";
+              Restart = "on-failure";
+              ExecStart = lib.getExe instance.package;
+              StateDirectory = instance.stateDirectory;
+              SyslogIdentifier = "gatus-${name}";
+              NoNewPrivileges = true;
+              LoadCredential = lib.imap0 (index: path: "ca-${toString index}.crt:${path}") instance.trustedCertificateFiles;
+            }
+            // lib.optionalAttrs (envFiles != []) {
+              EnvironmentFile =
+                if instance.environmentFiles == []
+                then instance.environmentFile
+                else envFiles;
+            };
+          environment =
+            {
+              GATUS_CONFIG_PATH = (pkgs.formats.yaml {}).generate "gatus-${name}.yaml" instance.settings;
+              SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+            }
+            // lib.optionalAttrs (instance.trustedCertificateFiles != []) {SSL_CERT_DIR = "%d";};
+        })
+      enabled;
   };
 }
