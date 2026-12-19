@@ -19,13 +19,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fleetix = {
-      url = "github:caniko/fleetix/d30cbbd5910cebdcf993a783cd039f34b8c52257";
+      url = "github:caniko/fleetix/34df378cf17cf1d793b890c002b172422b73144d";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Transitional compatibility only: database-specific modules now live in
     # harbor-db; keep the compatibility facade on its qualified storage release.
     harbor-db = {
-      url = "github:caniko/harbor-db/99aca6956890ca347a06fe73ca93bbe22fa72368";
+      url = "github:caniko/harbor-db/bb06fa7c92bb3d58367201ee7da7b679893a10a4";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Home-manager module helpers (canix-toolbelt.homeModules.chromium-gpu)

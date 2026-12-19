@@ -38,9 +38,10 @@ rec {
     zone,
     dynamicHosts,
   }: let
-    dynForZone = builtins.filter (h:
-      h.fqdn == zone || lib.hasSuffix ".${zone}" h.fqdn)
-    dynamicHosts;
+    dynForZone =
+      builtins.filter (h:
+        h.fqdn == zone || lib.hasSuffix ".${zone}" h.fqdn)
+      dynamicHosts;
     relName = h:
       if h.fqdn == zone
       then "@"
@@ -117,22 +118,23 @@ rec {
     in
       types == null || lib.elem type types;
   in {
-    missingExcludes = lib.concatMap (record: let
-      inherit (record) fqdn type zone;
-    in
-      if zone == null
-      then [
-        {
-          inherit fqdn type;
-          reason = "no managed zone owns this FQDN";
-        }
-      ]
-      else
-        lib.optional (manages zone type && !lib.elem (key zone (relName fqdn zone) type) excludeKeys) {
-          inherit fqdn type zone;
-          reason = "missing ${type} exclude";
-        })
-    records;
+    missingExcludes =
+      lib.concatMap (record: let
+        inherit (record) fqdn type zone;
+      in
+        if zone == null
+        then [
+          {
+            inherit fqdn type;
+            reason = "no managed zone owns this FQDN";
+          }
+        ]
+        else
+          lib.optional (manages zone type && !lib.elem (key zone (relName fqdn zone) type) excludeKeys) {
+            inherit fqdn type zone;
+            reason = "missing ${type} exclude";
+          })
+      records;
 
     orphanExcludes = lib.filter (e: (e.type == "A" || e.type == "AAAA") && !lib.elem (key e.zoneName e.name e.type) recordKeys) excludes;
   };

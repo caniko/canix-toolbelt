@@ -327,41 +327,43 @@
         ${pkgs.util-linux}/bin/setpriv --reuid="$user" --regid="$user" --init-groups "$@"
     '';
 
-    appLaunchers = lib.mapAttrs (label: app:
-      pkgs.writeShellScriptBin "vpn-${instance.id}-${label}" ''
-        user="''${SUDO_USER:-}"
-        if [ -z "$user" ]; then
-          echo "vpn-${instance.id}-${label}: run via sudo" >&2
-          exit 1
-        fi
-        exec ${pkgs.iproute2}/bin/ip netns exec ${instance.namespace} \
-          ${pkgs.util-linux}/bin/setpriv --reuid="$user" --regid="$user" --init-groups ${lib.escapeShellArg (appBin app)}
-      '')
-    instance.wrappedApps;
+    appLaunchers =
+      lib.mapAttrs (label: app:
+        pkgs.writeShellScriptBin "vpn-${instance.id}-${label}" ''
+          user="''${SUDO_USER:-}"
+          if [ -z "$user" ]; then
+            echo "vpn-${instance.id}-${label}: run via sudo" >&2
+            exit 1
+          fi
+          exec ${pkgs.iproute2}/bin/ip netns exec ${instance.namespace} \
+            ${pkgs.util-linux}/bin/setpriv --reuid="$user" --regid="$user" --init-groups ${lib.escapeShellArg (appBin app)}
+        '')
+      instance.wrappedApps;
 
-    desktopItems = lib.mapAttrsToList (label: app:
-      pkgs.makeDesktopItem {
-        name =
-          if instance.legacy
-          then label
-          else "vpn-${instance.id}-${label}";
-        desktopName =
-          if instance.legacy
-          then "${appDesktopName label app} (VPN)"
-          else "${appDesktopName label app} (${instance.id} VPN)";
-        exec =
-          if instance.legacy
-          then
-            "${lib.getExe pkgs.sudo} -n --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,DBUS_SESSION_BUS_ADDRESS,SSH_AUTH_SOCK "
-            + "${legacyExec}/bin/vpn-exec ${appBin app}"
-          else let
-            launcher = appLaunchers.${label};
-          in
-            "${lib.getExe pkgs.sudo} -n --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,DBUS_SESSION_BUS_ADDRESS,SSH_AUTH_SOCK "
-            + "${launcher}/bin/vpn-${instance.id}-${label}";
-        inherit (app) icon;
-      })
-    instance.wrappedApps;
+    desktopItems =
+      lib.mapAttrsToList (label: app:
+        pkgs.makeDesktopItem {
+          name =
+            if instance.legacy
+            then label
+            else "vpn-${instance.id}-${label}";
+          desktopName =
+            if instance.legacy
+            then "${appDesktopName label app} (VPN)"
+            else "${appDesktopName label app} (${instance.id} VPN)";
+          exec =
+            if instance.legacy
+            then
+              "${lib.getExe pkgs.sudo} -n --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,DBUS_SESSION_BUS_ADDRESS,SSH_AUTH_SOCK "
+              + "${legacyExec}/bin/vpn-exec ${appBin app}"
+            else let
+              launcher = appLaunchers.${label};
+            in
+              "${lib.getExe pkgs.sudo} -n --preserve-env=DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,DBUS_SESSION_BUS_ADDRESS,SSH_AUTH_SOCK "
+              + "${launcher}/bin/vpn-${instance.id}-${label}";
+          inherit (app) icon;
+        })
+      instance.wrappedApps;
 
     boundServices = lib.genAttrs instance.boundServices (_: {
       bindsTo = [setupUnit];
@@ -372,36 +374,37 @@
       };
     });
 
-    portForwardUnits = lib.mapAttrs' (label: port: let
-      bindAddress =
-        if instance.legacy
-        then null
-        else if instance.socks && label == "socks"
-        then instance.socksHostAddress
-        else "127.0.0.1";
-      # systemd consumes ExecStart's quoting before socat parses its addresses.
-      # A nested TCP:host:port in EXEC is therefore parsed as extra parameters.
-      # Keep the EXEC address to a single executable path with no nested colons.
-      connect = pkgs.writeShellScript "${names.forward label}-connect" ''
-        exec ${pkgs.util-linux}/bin/nsenter --net=${netnsPath} -- \
-          ${pkgs.socat}/bin/socat STDIO TCP:127.0.0.1:${toString port}
-      '';
-    in
-      lib.nameValuePair (names.forward label) {
-        description = "Forward TCP port ${toString port} from the ${instance.namespace} VPN namespace to the host";
-        wantedBy = ["multi-user.target"];
-        bindsTo = [setupUnit];
-        after = [setupUnit];
-        serviceConfig = {
-          ExecStart = utils.escapeSystemdExecArgs [
-            "${pkgs.socat}/bin/socat"
-            "TCP-LISTEN:${toString port}${lib.optionalString (bindAddress != null) ",bind=${bindAddress}"},fork,reuseaddr"
-            "EXEC:${connect}"
-          ];
-          Restart = "always";
-        };
-      })
-    (forwardedPorts instance);
+    portForwardUnits =
+      lib.mapAttrs' (label: port: let
+        bindAddress =
+          if instance.legacy
+          then null
+          else if instance.socks && label == "socks"
+          then instance.socksHostAddress
+          else "127.0.0.1";
+        # systemd consumes ExecStart's quoting before socat parses its addresses.
+        # A nested TCP:host:port in EXEC is therefore parsed as extra parameters.
+        # Keep the EXEC address to a single executable path with no nested colons.
+        connect = pkgs.writeShellScript "${names.forward label}-connect" ''
+          exec ${pkgs.util-linux}/bin/nsenter --net=${netnsPath} -- \
+            ${pkgs.socat}/bin/socat STDIO TCP:127.0.0.1:${toString port}
+        '';
+      in
+        lib.nameValuePair (names.forward label) {
+          description = "Forward TCP port ${toString port} from the ${instance.namespace} VPN namespace to the host";
+          wantedBy = ["multi-user.target"];
+          bindsTo = [setupUnit];
+          after = [setupUnit];
+          serviceConfig = {
+            ExecStart = utils.escapeSystemdExecArgs [
+              "${pkgs.socat}/bin/socat"
+              "TCP-LISTEN:${toString port}${lib.optionalString (bindAddress != null) ",bind=${bindAddress}"},fork,reuseaddr"
+              "EXEC:${connect}"
+            ];
+            Restart = "always";
+          };
+        })
+      (forwardedPorts instance);
 
     appAssertions =
       lib.mapAttrsToList (label: app: {

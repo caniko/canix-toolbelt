@@ -30,12 +30,12 @@
     else lib.toLower (lib.removeSuffix "]" (lib.removePrefix "[" (builtins.head parts)));
 
   credentials = lib.groupBy (entry: entry.host) (lib.concatLists (lib.mapAttrsToList (name: cache:
-    map (url: {
-      host = hostFromUrl url;
-      inherit name;
-      inherit (cache) tokenFile;
-    }) (lib.unique ([cache.url] ++ cache.credentialUrls)))
-  effectivePrivateCaches));
+      map (url: {
+        host = hostFromUrl url;
+        inherit name;
+        inherit (cache) tokenFile;
+      }) (lib.unique ([cache.url] ++ cache.credentialUrls)))
+    effectivePrivateCaches));
 
   netrc = escapeShellArg cfg.netrcFile;
   coreutils = "${pkgs.coreutils}/bin";

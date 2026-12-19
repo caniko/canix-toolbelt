@@ -52,11 +52,11 @@
 
   accountManifest = pkgs.writeText "stalwart-seed-accounts.json" (
     builtins.toJSON (mapAttrs' (n: a:
-      nameValuePair n {
-        inherit (a) emails description quota disabledPermissions;
-        passwordPath = toString a.passwordFile;
-      })
-    cfg.accounts)
+        nameValuePair n {
+          inherit (a) emails description quota disabledPermissions;
+          passwordPath = toString a.passwordFile;
+        })
+      cfg.accounts)
   );
 
   # Stalwart rejects creating an individual whose email is on a domain that has

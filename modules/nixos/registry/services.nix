@@ -250,12 +250,12 @@
 
   directEndpointNames = lib.unique (map (use: use.endpointName) proxyUses);
   relayNames = lib.unique (builtins.filter (name: name != null) (map (use: let
-    endpoint = cfg.endpoints.${use.endpointName} or null;
-  in
-    if endpoint == null
-    then null
-    else endpoint.remoteVia)
-  proxyUses));
+      endpoint = cfg.endpoints.${use.endpointName} or null;
+    in
+      if endpoint == null
+      then null
+      else endpoint.remoteVia)
+    proxyUses));
   relayOnlyNames = builtins.filter (name: !(builtins.elem name directEndpointNames)) relayNames;
 
   lanPorts = lib.unique (map (name: cfg.endpoints.${name}.port) (builtins.filter (name: let
@@ -268,24 +268,25 @@
 
   relaySourceIps = relayName:
     lib.unique (builtins.filter (ip: ip != null) (lib.concatMap (use: let
-      endpoint = cfg.endpoints.${use.endpointName} or null;
-      group = cfg.ingressGroups.${use.site.ingress} or null;
-    in
-      if endpoint == null || endpoint.remoteVia != relayName || group == null
-      then []
-      else
-        map (ingressHost: (config.canix-toolbelt.hosts.${ingressHost} or {}).lanIp or null) (builtins.filter (ingressHost: ingressHost != hostname) group.hosts)
-        ++ group.sourceIps)
-    proxyUses));
+        endpoint = cfg.endpoints.${use.endpointName} or null;
+        group = cfg.ingressGroups.${use.site.ingress} or null;
+      in
+        if endpoint == null || endpoint.remoteVia != relayName || group == null
+        then []
+        else
+          map (ingressHost: (config.canix-toolbelt.hosts.${ingressHost} or {}).lanIp or null) (builtins.filter (ingressHost: ingressHost != hostname) group.hosts)
+          ++ group.sourceIps)
+      proxyUses));
 
-  relayRules = lib.concatMapStringsSep "\n" (relayName: let
-    endpoint = cfg.endpoints.${relayName};
-    sourceIps = relaySourceIps relayName;
-  in
-    lib.optionalString (endpoint.targetHost == hostname && sourceIps != [] && lanInterface != null) ''
-      iifname "${lanInterface}" ip saddr { ${lib.concatStringsSep ", " sourceIps} } tcp dport ${toString endpoint.port} accept
-    '')
-  relayOnlyNames;
+  relayRules =
+    lib.concatMapStringsSep "\n" (relayName: let
+      endpoint = cfg.endpoints.${relayName};
+      sourceIps = relaySourceIps relayName;
+    in
+      lib.optionalString (endpoint.targetHost == hostname && sourceIps != [] && lanInterface != null) ''
+        iifname "${lanInterface}" ip saddr { ${lib.concatStringsSep ", " sourceIps} } tcp dport ${toString endpoint.port} accept
+      '')
+    relayOnlyNames;
 in {
   options.canix-toolbelt.services = {
     endpoints = mkOption {

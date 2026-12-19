@@ -82,10 +82,10 @@
       };
     });
   untrusted = builtins.tryEval (builtins.deepSeq (sshAliases (base
-    // {
-      hosts = cloudHosts // {edge = cloudHosts.edge // {hostPubkey = null;};};
-    }))
-  true);
+      // {
+        hosts = cloudHosts // {edge = cloudHosts.edge // {hostPubkey = null;};};
+      }))
+    true);
 in
   mkEvalCheck {
     name = "ssh-aliases-eval";

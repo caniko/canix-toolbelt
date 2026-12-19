@@ -132,33 +132,35 @@ in {
             })))
         active;
 
-      systemd.user.timers = lib.mapAttrs' (name: deployment: let
-        recoverName = shared.recoverServiceName name;
-      in
-        lib.nameValuePair recoverName {
-          Unit.Description = "Periodic recovery scan for deployment ${deployment.target}";
-          Timer = {
-            OnBootSec = "30s";
-            OnUnitInactiveSec = "60s";
-            AccuracySec = "1s";
-            Unit = "${recoverName}.service";
-          };
-          Install.WantedBy = ["timers.target"];
-        })
-      active;
+      systemd.user.timers =
+        lib.mapAttrs' (name: deployment: let
+          recoverName = shared.recoverServiceName name;
+        in
+          lib.nameValuePair recoverName {
+            Unit.Description = "Periodic recovery scan for deployment ${deployment.target}";
+            Timer = {
+              OnBootSec = "30s";
+              OnUnitInactiveSec = "60s";
+              AccuracySec = "1s";
+              Unit = "${recoverName}.service";
+            };
+            Install.WantedBy = ["timers.target"];
+          })
+        active;
 
-      systemd.user.paths = lib.mapAttrs' (name: deployment: let
-        runName = shared.runServiceName name;
-      in
-        lib.nameValuePair runName {
-          Unit.Description = "Watch deployment request for ${deployment.target}";
-          Path = {
-            PathChanged = deployment.requestPath;
-            Unit = "${runName}.service";
-          };
-          Install.WantedBy = ["paths.target"];
-        })
-      watched;
+      systemd.user.paths =
+        lib.mapAttrs' (name: deployment: let
+          runName = shared.runServiceName name;
+        in
+          lib.nameValuePair runName {
+            Unit.Description = "Watch deployment request for ${deployment.target}";
+            Path = {
+              PathChanged = deployment.requestPath;
+              Unit = "${runName}.service";
+            };
+            Install.WantedBy = ["paths.target"];
+          })
+        watched;
     }
   ];
 }

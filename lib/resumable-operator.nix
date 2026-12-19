@@ -22,7 +22,8 @@
 assert stages != [];
 assert builtins.isString executionContract && executionContract != "";
 assert maxAttempts > 0;
-assert builtins.length retryDelays >= maxAttempts - 1; let
+assert builtins.length retryDelays >= maxAttempts - 1;
+let
   # Nix supplies policy; the Rust engine owns locking, durable checkpoints,
   # retries, cancellation, worker recovery and reports.
   policy = pkgs.writeText "${name}-policy.json" (builtins.toJSON {

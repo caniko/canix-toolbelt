@@ -92,20 +92,22 @@ in {
     # host that declares the profile from one that doesn't. Contents are
     # exactly `true\n` or `false\n` so a plain read is unambiguous.
     {
-      environment.etc = mapAttrs' (pName: p:
-        nameValuePair "canix-profiles/${pName}.enable" {
-          text = "${lib.boolToString p.enable}\n";
-        })
-      cfg;
+      environment.etc =
+        mapAttrs' (pName: p:
+          nameValuePair "canix-profiles/${pName}.enable" {
+            text = "${lib.boolToString p.enable}\n";
+          })
+        cfg;
     }
 
     {
       specialisation = genAttrs specNames (specName: {
-        configuration.canix-toolbelt.profiles = mapAttrs' (pName: p:
-          nameValuePair pName {
-            enable = mkForce p.specialisations.${specName}.enable;
-          })
-        (profilesForSpec specName);
+        configuration.canix-toolbelt.profiles =
+          mapAttrs' (pName: p:
+            nameValuePair pName {
+              enable = mkForce p.specialisations.${specName}.enable;
+            })
+          (profilesForSpec specName);
       });
     }
 

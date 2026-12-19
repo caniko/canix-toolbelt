@@ -190,11 +190,12 @@ in
       }
       {
         name = "sudo-nopasswd-rule";
-        assertion = lib.any (r:
-          r.groups
-          == ["wheel"]
-          && lib.any (c: lib.hasInfix "vpn-exec" c.command) r.commands)
-        withApps.security.sudo.extraRules;
+        assertion =
+          lib.any (r:
+            r.groups
+            == ["wheel"]
+            && lib.any (c: lib.hasInfix "vpn-exec" c.command) r.commands)
+          withApps.security.sudo.extraRules;
         message = "sudo NOPASSWD rule must exist for vpn-exec";
       }
       {
@@ -234,19 +235,21 @@ in
       }
       {
         name = "plural-rejects-hostname-endpoints";
-        assertion = lib.any (entry:
-          !entry.assertion
-          && lib.hasInfix "literal IP WireGuard endpoint" entry.message)
-        pluralWithHostname.assertions;
+        assertion =
+          lib.any (entry:
+            !entry.assertion
+            && lib.hasInfix "literal IP WireGuard endpoint" entry.message)
+          pluralWithHostname.assertions;
         message = "isolated namespaces must reject endpoints that require DNS before tunnel setup";
       }
       {
         name = "plural-app-sudo-users";
-        assertion = lib.any (rule:
-          rule.users
-          == ["can"]
-          && lib.any (command: lib.hasInfix "vpn-can-qbittorrent" command.command) rule.commands)
-        plural.security.sudo.extraRules;
+        assertion =
+          lib.any (rule:
+            rule.users
+            == ["can"]
+            && lib.any (command: lib.hasInfix "vpn-can-qbittorrent" command.command) rule.commands)
+          plural.security.sudo.extraRules;
         message = "plural app launchers must restrict sudo access to their declared users";
       }
       {

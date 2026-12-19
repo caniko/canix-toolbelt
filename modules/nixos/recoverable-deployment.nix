@@ -109,29 +109,30 @@ in {
   config = lib.mkMerge [
     {
       assertions = lib.concatLists (lib.mapAttrsToList (name: deployment:
-        shared.assertions {inherit name deployment;}
-        ++ lib.optionals (deployment.requestUsers != []) [
-          {
-            assertion = deployment.watchRequest;
-            message = "Recoverable deployment '${name}' needs its request watch for no-sudo activation.";
-          }
-          {
-            assertion = deployment.requestPath == "${inbox name}/request.json";
-            message = "Recoverable deployment '${name}' must use its managed request inbox for no-sudo activation.";
-          }
-          {
-            assertion = lib.all (user: builtins.hasAttr user config.users.users) deployment.requestUsers;
-            message = "Recoverable deployment '${name}' requestUsers must name declared users.";
-          }
-        ])
-      active);
+          shared.assertions {inherit name deployment;}
+          ++ lib.optionals (deployment.requestUsers != []) [
+            {
+              assertion = deployment.watchRequest;
+              message = "Recoverable deployment '${name}' needs its request watch for no-sudo activation.";
+            }
+            {
+              assertion = deployment.requestPath == "${inbox name}/request.json";
+              message = "Recoverable deployment '${name}' must use its managed request inbox for no-sudo activation.";
+            }
+            {
+              assertion = lib.all (user: builtins.hasAttr user config.users.users) deployment.requestUsers;
+              message = "Recoverable deployment '${name}' requestUsers must name declared users.";
+            }
+          ])
+        active);
     }
     {
       # Nomination authority is filesystem-scoped, not a sudo/polkit rule.
       # Keep this inbox outside the worker's private journal hierarchy.
-      users.groups = lib.mapAttrs' (name: deployment:
-        lib.nameValuePair (requestGroup name) {members = lib.unique deployment.requestUsers;})
-      submitted;
+      users.groups =
+        lib.mapAttrs' (name: deployment:
+          lib.nameValuePair (requestGroup name) {members = lib.unique deployment.requestUsers;})
+        submitted;
       systemd.tmpfiles.rules =
         lib.optional (submitted != {}) "d /var/lib/fleetix-requests 0755 root root - -"
         ++ lib.mapAttrsToList (name: _: "d ${inbox name} 2770 root ${requestGroup name} - -") submitted;
@@ -177,19 +178,19 @@ in {
       # switcher starts active targets and would wait for its own worker.
       systemd.timers =
         (lib.mapAttrs' (name: deployment: let
-          recoverName = shared.recoverServiceName name;
-        in
-          lib.nameValuePair recoverName {
-            description = "Periodic recovery scan for deployment ${deployment.target}";
-            wantedBy = ["timers.target"];
-            timerConfig = {
-              OnBootSec = "30s";
-              OnUnitInactiveSec = "60s";
-              AccuracySec = "1s";
-              Unit = "${recoverName}.service";
-            };
-          })
-        active)
+            recoverName = shared.recoverServiceName name;
+          in
+            lib.nameValuePair recoverName {
+              description = "Periodic recovery scan for deployment ${deployment.target}";
+              wantedBy = ["timers.target"];
+              timerConfig = {
+                OnBootSec = "30s";
+                OnUnitInactiveSec = "60s";
+                AccuracySec = "1s";
+                Unit = "${recoverName}.service";
+              };
+            })
+          active)
         // lib.mapAttrs' (name: deployment: let
           runName = shared.runServiceName name;
         in
@@ -203,18 +204,19 @@ in {
           })
         watched;
 
-      systemd.paths = lib.mapAttrs' (name: deployment: let
-        runName = shared.runServiceName name;
-      in
-        lib.nameValuePair runName {
-          description = "Watch deployment request for ${deployment.target}";
-          wantedBy = ["paths.target"];
-          pathConfig = {
-            PathChanged = deployment.requestPath;
-            Unit = "${runName}.service";
-          };
-        })
-      watched;
+      systemd.paths =
+        lib.mapAttrs' (name: deployment: let
+          runName = shared.runServiceName name;
+        in
+          lib.nameValuePair runName {
+            description = "Watch deployment request for ${deployment.target}";
+            wantedBy = ["paths.target"];
+            pathConfig = {
+              PathChanged = deployment.requestPath;
+              Unit = "${runName}.service";
+            };
+          })
+        watched;
     }
   ];
 }

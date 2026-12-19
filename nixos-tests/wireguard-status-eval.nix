@@ -96,10 +96,11 @@ in
       }
       {
         name = "invalid-status-files-fail-assertion-cleanly";
-        assertion = lib.all (entry:
-          lib.any (a: !a.assertion && lib.hasInfix "wireguard-status.statusFile" a.message) entry.cfg.assertions
-          && !(builtins.hasAttr (lib.removePrefix "/etc/" entry.path) entry.cfg.environment.etc))
-        invalidConfigs;
+        assertion =
+          lib.all (entry:
+            lib.any (a: !a.assertion && lib.hasInfix "wireguard-status.statusFile" a.message) entry.cfg.assertions
+            && !(builtins.hasAttr (lib.removePrefix "/etc/" entry.path) entry.cfg.environment.etc))
+          invalidConfigs;
         message = "invalid statusFile paths (outside /etc/, empty, traversal, or trailing/double slashes) must fail assertion without emitting an environment.etc entry";
       }
       {

@@ -1027,10 +1027,11 @@ in
       }
       {
         name = "forward-auth-cookie-name-validation";
-        assertion = lib.all (value:
-          forwardInvalid {stripUpstreamCookies = value;}
-          "canix-toolbelt Caddy registry: authProviders.`forward` stripUpstreamCookies must be a list of valid cookie names")
-        ["not-a-list" null [42] ["bad;name"] ["bad=name"] ["bad name"] [""]];
+        assertion =
+          lib.all (value:
+            forwardInvalid {stripUpstreamCookies = value;}
+            "canix-toolbelt Caddy registry: authProviders.`forward` stripUpstreamCookies must be a list of valid cookie names")
+          ["not-a-list" null [42] ["bad;name"] ["bad=name"] ["bad name"] [""]];
         message = "stripUpstreamCookies must reject invalid cookie names and non-list values";
       }
       {

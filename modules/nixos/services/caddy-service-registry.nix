@@ -121,37 +121,37 @@
 
   relayNames = lib.unique (map (use: use.relayName) relayUses);
   relayServers = builtins.listToAttrs (map (relayName: let
-    relay = serviceCfg.endpoints.${relayName} or (throw "canix-toolbelt Caddy registry: missing relay endpoint `${relayName}`");
-    relayHost = config.canix-toolbelt.hosts.${relay.targetHost} or {};
-    address =
-      if relay.targetHost != hostname || relay.bind != "lan"
-      then throw "canix-toolbelt Caddy registry: relay endpoint `${relayName}` must be LAN-bound on `${hostname}`"
-      else relayHost.lanIp or (throw "canix-toolbelt Caddy registry: relay endpoint `${relayName}` target `${relay.targetHost}` has no lanIp");
-    uses = builtins.filter (use: use.relayName == relayName) relayUses;
-  in
-    lib.nameValuePair "relay-${relayName}" {
-      listen = ["${address}:${toString relay.port}"];
-      routes = lib.unique (map (use:
-        caddyLib.mkRelayRoute {
-          hostname = use.site.hostname;
-          endpoint =
-            use.source
-            // {
-              name = use.sourceName;
-              address = "127.0.0.1";
-            };
-        })
-      uses);
-      metrics = false;
-      automaticHttps = false;
-    })
-  relayNames);
+      relay = serviceCfg.endpoints.${relayName} or (throw "canix-toolbelt Caddy registry: missing relay endpoint `${relayName}`");
+      relayHost = config.canix-toolbelt.hosts.${relay.targetHost} or {};
+      address =
+        if relay.targetHost != hostname || relay.bind != "lan"
+        then throw "canix-toolbelt Caddy registry: relay endpoint `${relayName}` must be LAN-bound on `${hostname}`"
+        else relayHost.lanIp or (throw "canix-toolbelt Caddy registry: relay endpoint `${relayName}` target `${relay.targetHost}` has no lanIp");
+      uses = builtins.filter (use: use.relayName == relayName) relayUses;
+    in
+      lib.nameValuePair "relay-${relayName}" {
+        listen = ["${address}:${toString relay.port}"];
+        routes = lib.unique (map (use:
+            caddyLib.mkRelayRoute {
+              hostname = use.site.hostname;
+              endpoint =
+                use.source
+                // {
+                  name = use.sourceName;
+                  address = "127.0.0.1";
+                };
+            })
+          uses);
+        metrics = false;
+        automaticHttps = false;
+      })
+    relayNames);
 
   activeSites = builtins.attrValues (lib.filterAttrs (_: site: let
-    group = serviceCfg.ingressGroups.${site.ingress} or null;
-  in
-    group != null && groupIsActive site.ingress group)
-  serviceCfg.httpSites);
+      group = serviceCfg.ingressGroups.${site.ingress} or null;
+    in
+      group != null && groupIsActive site.ingress group)
+    serviceCfg.httpSites);
   activeRoutes = lib.concatMap (site: site.routes) activeSites;
   authPolicies = lib.unique (builtins.filter (policy: policy != null) (map (route: route.authPolicy) activeRoutes));
   securityProviders = lib.filterAttrs (_: provider: (provider.type or "") != "forwardAuth") cfg.authProviders;
@@ -160,72 +160,74 @@
   caddySecurityPlugin = "github.com/greenpau/caddy-security@v1.1.62";
   relayTargets = lib.unique (builtins.filter (target: target != null) (lib.mapAttrsToList (_: endpoint: endpoint.remoteVia or null) serviceCfg.endpoints));
   # Relay listeners by address, so an alias of a relay endpoint is caught too.
-  relayAddresses = map (target: let
-    relay = serviceCfg.endpoints.${target} or null;
-  in
-    if relay == null
-    then ""
-    else "${relay.targetHost}:${toString relay.port}")
-  relayTargets;
+  relayAddresses =
+    map (target: let
+      relay = serviceCfg.endpoints.${target} or null;
+    in
+      if relay == null
+      then ""
+      else "${relay.targetHost}:${toString relay.port}")
+    relayTargets;
   validDuration = value: builtins.match "([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))+" value != null;
 
-  forwardAuthProviderAssertions = lib.concatMap (name: let
-    provider = cfg.authProviders.${name};
-    cookies = provider.stripUpstreamCookies or [];
-    reauth = provider.streamReauth or null;
-    endpointName = provider.endpoint or "";
-    endpoint = serviceCfg.endpoints.${endpointName} or null;
-  in
-    lib.optionals (forwardAuthProvider name) (
-      [
-        {
-          assertion = endpoint != null;
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` names unknown forwardAuth endpoint `${endpointName}`";
-        }
-        {
-          assertion = endpoint == null || endpoint.transport != "tcp";
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` must be an HTTP endpoint";
-        }
-        {
-          assertion = lib.hasPrefix "/" (provider.uri or "");
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth uri must start with `/`";
-        }
-        {
-          assertion = builtins.isList cookies && lib.all (cookie: builtins.isString cookie && builtins.match "[0-9A-Za-z!#$%&'*+.^_`|~-]+" cookie != null) cookies;
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` stripUpstreamCookies must be a list of valid cookie names (nonempty RFC 6265 tokens)";
-        }
-        {
-          # Relays are discovered from proxy actions only, and a relayed hop
-          # changes the Host the auth endpoint sees.
-          assertion = endpoint == null || (endpoint.remoteVia or null) == null;
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` must not use remoteVia";
-        }
-        {
-          # A relay answers for the sites behind it, not for the gate: naming
-          # one directly would let it authorize without asking the endpoint.
-          assertion = !(lib.elem endpointName relayTargets) && (endpoint == null || !(lib.elem "${endpoint.targetHost}:${toString endpoint.port}" relayAddresses));
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` is a remoteVia relay, not an auth endpoint";
-        }
-      ]
-      ++ lib.optionals (reauth != null) [
-        {
-          # stream_reauth dials the endpoint address directly; over TLS that
-          # address would not match the certificate, and a failed check keeps
-          # the stream open.
-          assertion = endpoint == null || endpoint.transport == "http";
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth needs a plain `http` endpoint, not `${endpointName}` (${toString (endpoint.transport or "")})";
-        }
-        {
-          assertion = validDuration (reauth.interval or "");
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth interval must be a Caddy duration string such as `7s`";
-        }
-        {
-          assertion = validDuration (reauth.timeout or "");
-          message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth timeout must be a Caddy duration string such as `2s`";
-        }
-      ]
-    ))
-  (builtins.attrNames cfg.authProviders);
+  forwardAuthProviderAssertions =
+    lib.concatMap (name: let
+      provider = cfg.authProviders.${name};
+      cookies = provider.stripUpstreamCookies or [];
+      reauth = provider.streamReauth or null;
+      endpointName = provider.endpoint or "";
+      endpoint = serviceCfg.endpoints.${endpointName} or null;
+    in
+      lib.optionals (forwardAuthProvider name) (
+        [
+          {
+            assertion = endpoint != null;
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` names unknown forwardAuth endpoint `${endpointName}`";
+          }
+          {
+            assertion = endpoint == null || endpoint.transport != "tcp";
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` must be an HTTP endpoint";
+          }
+          {
+            assertion = lib.hasPrefix "/" (provider.uri or "");
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth uri must start with `/`";
+          }
+          {
+            assertion = builtins.isList cookies && lib.all (cookie: builtins.isString cookie && builtins.match "[0-9A-Za-z!#$%&'*+.^_`|~-]+" cookie != null) cookies;
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` stripUpstreamCookies must be a list of valid cookie names (nonempty RFC 6265 tokens)";
+          }
+          {
+            # Relays are discovered from proxy actions only, and a relayed hop
+            # changes the Host the auth endpoint sees.
+            assertion = endpoint == null || (endpoint.remoteVia or null) == null;
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` must not use remoteVia";
+          }
+          {
+            # A relay answers for the sites behind it, not for the gate: naming
+            # one directly would let it authorize without asking the endpoint.
+            assertion = !(lib.elem endpointName relayTargets) && (endpoint == null || !(lib.elem "${endpoint.targetHost}:${toString endpoint.port}" relayAddresses));
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` forwardAuth endpoint `${endpointName}` is a remoteVia relay, not an auth endpoint";
+          }
+        ]
+        ++ lib.optionals (reauth != null) [
+          {
+            # stream_reauth dials the endpoint address directly; over TLS that
+            # address would not match the certificate, and a failed check keeps
+            # the stream open.
+            assertion = endpoint == null || endpoint.transport == "http";
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth needs a plain `http` endpoint, not `${endpointName}` (${toString (endpoint.transport or "")})";
+          }
+          {
+            assertion = validDuration (reauth.interval or "");
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth interval must be a Caddy duration string such as `7s`";
+          }
+          {
+            assertion = validDuration (reauth.timeout or "");
+            message = "canix-toolbelt Caddy registry: authProviders.`${name}` streamReauth timeout must be a Caddy duration string such as `2s`";
+          }
+        ]
+      ))
+    (builtins.attrNames cfg.authProviders);
 
   scopeForAccess = {
     cloudflare = "public";

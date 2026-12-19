@@ -61,35 +61,36 @@ in {
         options = {inherit routes;};
       }
     ];
-    systemd.user.services = lib.mapAttrs' (name: gateway:
-      lib.nameValuePair "jev-gateway-${name}" {
-        Unit = {
-          Description = "Jev Gateway for OpenCode (${name})";
-          Requires = gateway.requires;
-          After = gateway.requires;
-        };
-        Service = {
-          ExecStart = "${lib.getExe pkgs.nodejs} --import ${../../runtime/opencode-jev/credential.mjs} ${cfg.package}/share/jev-gateway/dist/index.js";
-          LoadCredential = "typesafe:${cfg.credentialFile}";
-          Environment = [
-            "HOST=127.0.0.1"
-            "PORT=${toString gateway.port}"
-            "UPSTREAM_BASE_URL=${lib.removeSuffix "/" (
-              if gateway.forwardUrl != null
-              then gateway.forwardUrl
-              else gateway.upstream
-            )}"
-            "JEV_DIRECT_CALLS=false"
-            "JEV_CLIENT=opencode-v2"
-          ];
-          Restart = "on-failure";
-          RestartSec = "2s";
-          UMask = "0077";
-          NoNewPrivileges = true;
-          KillMode = "control-group";
-        };
-        Install.WantedBy = ["default.target"];
-      })
-    cfg.gateways;
+    systemd.user.services =
+      lib.mapAttrs' (name: gateway:
+        lib.nameValuePair "jev-gateway-${name}" {
+          Unit = {
+            Description = "Jev Gateway for OpenCode (${name})";
+            Requires = gateway.requires;
+            After = gateway.requires;
+          };
+          Service = {
+            ExecStart = "${lib.getExe pkgs.nodejs} --import ${../../runtime/opencode-jev/credential.mjs} ${cfg.package}/share/jev-gateway/dist/index.js";
+            LoadCredential = "typesafe:${cfg.credentialFile}";
+            Environment = [
+              "HOST=127.0.0.1"
+              "PORT=${toString gateway.port}"
+              "UPSTREAM_BASE_URL=${lib.removeSuffix "/" (
+                if gateway.forwardUrl != null
+                then gateway.forwardUrl
+                else gateway.upstream
+              )}"
+              "JEV_DIRECT_CALLS=false"
+              "JEV_CLIENT=opencode-v2"
+            ];
+            Restart = "on-failure";
+            RestartSec = "2s";
+            UMask = "0077";
+            NoNewPrivileges = true;
+            KillMode = "control-group";
+          };
+          Install.WantedBy = ["default.target"];
+        })
+      cfg.gateways;
   };
 }

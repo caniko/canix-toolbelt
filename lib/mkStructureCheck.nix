@@ -6,18 +6,19 @@
   noIgnore ? false,
   reportAll ? false,
 }: let
-  normalizedRules = map (rule:
-    rule
-    // {
-      paths =
-        if (rule.paths or []) == []
-        then ["."]
-        else rule.paths;
-      globs = rule.globs or [];
-      exclude = rule.exclude or [];
-      pcre2 = rule.pcre2 or false;
-    })
-  rules;
+  normalizedRules =
+    map (rule:
+      rule
+      // {
+        paths =
+          if (rule.paths or []) == []
+          then ["."]
+          else rule.paths;
+        globs = rule.globs or [];
+        exclude = rule.exclude or [];
+        pcre2 = rule.pcre2 or false;
+      })
+    rules;
   sourceRoot =
     if builtins.isPath src
     then src

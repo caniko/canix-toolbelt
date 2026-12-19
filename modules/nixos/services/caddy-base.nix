@@ -242,10 +242,10 @@ in {
       // lib.optionalAttrs server.metrics {metrics = {};};
 
     authHostnames = lib.unique (lib.concatMap (route: let
-      hasAuth = builtins.any (handler: (handler.handler or "") == "authenticator") (route.handle or []);
-    in
-      lib.optionals hasAuth (lib.concatMap getHostnameFromMatch (route.match or [])))
-    allRoutes);
+        hasAuth = builtins.any (handler: (handler.handler or "") == "authenticator") (route.handle or []);
+      in
+        lib.optionals hasAuth (lib.concatMap getHostnameFromMatch (route.match or [])))
+      allRoutes);
 
     # forwardAuth providers render Caddy's forward_auth semantics and must not
     # appear in the caddy-security app config.

@@ -16,33 +16,34 @@
     else if cfg.publicationTargets == {}
     then []
     else throw "canix-toolbelt.dns: explicit publication requires a Fleetix input with publicationAddressIntents";
-  recordsByZone = foldl' (acc: intent:
-    acc
-    // {
-      ${intent.zone} =
-        (acc.${intent.zone} or [])
-        ++ map (record:
-          {
-            name = intent.relativeName;
-            dataFile = null;
-            dataAgenixFile = null;
-            ttl = null;
-            ttlAuto = true;
-            proxied = false;
-            comment = "Explicit Fleetix publication destination";
-          }
-          // record) ([
+  recordsByZone =
+    foldl' (acc: intent:
+      acc
+      // {
+        ${intent.zone} =
+          (acc.${intent.zone} or [])
+          ++ map (record:
             {
-              type = "A";
-              data = intent.ipv4;
+              name = intent.relativeName;
+              dataFile = null;
+              dataAgenixFile = null;
+              ttl = null;
+              ttlAuto = true;
+              proxied = false;
+              comment = "Explicit Fleetix publication destination";
             }
-          ]
-          ++ lib.optional (intent.ipv6 != null) {
-            type = "AAAA";
-            data = intent.ipv6;
-          });
-    }) {}
-  addressIntents;
+            // record) ([
+              {
+                type = "A";
+                data = intent.ipv4;
+              }
+            ]
+            ++ lib.optional (intent.ipv6 != null) {
+              type = "AAAA";
+              data = intent.ipv6;
+            });
+      }) {}
+    addressIntents;
   sites = lib.attrValues (topology.services.httpSites or {});
   publishedSites = filter (site: (site.publicationTarget or null) != null) sites;
   staticNames = lib.unique (map lib.toLower (

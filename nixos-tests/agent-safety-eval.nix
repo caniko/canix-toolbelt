@@ -134,9 +134,9 @@
 
   conflictingFixtures = map (case: case.name) (lib.filter (case: referenceConflicts case.programs case.deny != []) conflictCases);
   mismatchedFixtures = map (case: case.name) (lib.filter (case:
-    safety.conflictsFor case.programs case.deny
-    != referenceConflicts case.programs case.deny)
-  conflictCases);
+      safety.conflictsFor case.programs case.deny
+      != referenceConflicts case.programs case.deny)
+    conflictCases);
 in
   mkEvalCheck {
     name = "agent-safety-eval";

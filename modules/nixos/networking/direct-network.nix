@@ -71,8 +71,8 @@
     cgroupPaths =
       map slicePath rootSlices
       ++ lib.concatLists (lib.mapAttrsToList (name: user:
-        map (slice: "user.slice/user-${toString config.users.users.${name}.uid}.slice/user@${toString config.users.users.${name}.uid}.service/${slicePath slice}") (userSlices user))
-      cfg.users);
+          map (slice: "user.slice/user-${toString config.users.users.${name}.uid}.slice/user@${toString config.users.users.${name}.uid}.service/${slicePath slice}") (userSlices user))
+        cfg.users);
     allowedUsers = map (name: config.users.users.${name}.uid) (lib.attrNames cfg.users);
     inherit (cfg) directInterfaces dnsServers dnsZones networkManagerDns;
   };
@@ -140,11 +140,12 @@
     config =
       mkUserConfig user
       // {
-        xdg.configFile = lib.mapAttrs' (name: _:
-          lib.nameValuePair "systemd/user/${name}.service.d/50-direct-network-rooted-admission.conf" (lib.mkIf (rootedConfig config.systemd.user.services.${name}.Service) {
-            source = rootedAdmission;
-          }))
-        user.services;
+        xdg.configFile =
+          lib.mapAttrs' (name: _:
+            lib.nameValuePair "systemd/user/${name}.service.d/50-direct-network-rooted-admission.conf" (lib.mkIf (rootedConfig config.systemd.user.services.${name}.Service) {
+              source = rootedAdmission;
+            }))
+          user.services;
       };
   };
 in {
