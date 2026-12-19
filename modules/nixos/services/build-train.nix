@@ -28,6 +28,12 @@
       "substitutes"
       "memoryMax"
       "fenceSeconds"
+      "heldTtlSeconds"
+      "terminalTtlSeconds"
+      "autoCancelSuperseded"
+      "cancelOrphanedWorkers"
+      "workerMaxSeconds"
+      "watchdogSeconds"
       # Removed upstream; the alias forwards its removal notice.
       "retainedDeployment"
     ];
