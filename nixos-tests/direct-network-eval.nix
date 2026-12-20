@@ -176,6 +176,12 @@ in
   assert config.systemd.services.direct-network-dns.serviceConfig.ExecStartPre == "+${pkgs.hello}/bin/canix-toolbelt-direct-network ready --routes-only";
   assert pkgs.lib.hasInfix "--user=direct-network-dns --group=direct-network-dns" config.systemd.services.direct-network-dns.serviceConfig.ExecStart;
   assert config.systemd.services.direct-network.serviceConfig.CapabilityBoundingSet == ["CAP_DAC_READ_SEARCH" "CAP_NET_ADMIN" "CAP_SYS_PTRACE"];
+  assert !(config.systemd.services.direct-network.stopIfChanged or true);
+  assert !(config.systemd.services.direct-network-dns.stopIfChanged or true);
+  assert builtins.elem "direct-network-dns.service" config.systemd.services.backup.after;
+  assert !(builtins.elem "direct-network-dns.service" (config.systemd.services.backup.wants or []));
+  assert !(builtins.elem "direct-network-dns.service" (config.systemd.services.backup.requires or []));
+  assert !(builtins.elem "direct-network.service" (config.systemd.services.backup.requires or []));
   assert config.systemd.services.nscd.environment.NSNCD_IGNORE_HOSTS == "true";
   assert pkgs.lib.hasInfix "enable-cache hosts no" config.services.nscd.config;
   assert config.systemd.services.backup.serviceConfig.Slice == "canix-background-direct.slice";

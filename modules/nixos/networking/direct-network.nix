@@ -284,6 +284,10 @@ in {
             wantedBy = ["multi-user.target"];
             after = ["NetworkManager.service" "nftables.service"];
             wants = ["NetworkManager.service"];
+            # Restart atomically during switch-to-configuration instead of
+            # stopping across the stop/activation phases while stopIfChanged=false
+            # enrolled services (such as nix-daemon) restart and poll ready.sock.
+            stopIfChanged = lib.mkDefault false;
             serviceConfig = {
               ExecStart = "${binary} daemon --policy ${policy}";
               ExecStartPre = "${pkgs.coreutils}/bin/rm -f /run/direct-network/ready.sock";
@@ -308,6 +312,7 @@ in {
             wantedBy = ["multi-user.target"];
             requires = ["direct-network.service"];
             after = ["direct-network.service"];
+            stopIfChanged = lib.mkDefault false;
             serviceConfig = {
               User = "direct-network-dns";
               Group = "direct-network-dns";
@@ -346,7 +351,14 @@ in {
         }))
         (lib.mapAttrs (_: parent: {
             requires = ["${anchor (serviceSlice cfg.systemSlices parent)}.service"];
-            after = ["${anchor (serviceSlice cfg.systemSlices parent)}.service"];
+            # Order co-restarted units after direct-network-dns.service without
+            # adding Wants=/Requires=: switch restarts wait for the resolver
+            # before ExecStartPre admission, while a stopped resolver still
+            # fails closed for late starts.
+            after = [
+              "${anchor (serviceSlice cfg.systemSlices parent)}.service"
+              "direct-network-dns.service"
+            ];
             serviceConfig = {
               Slice = lib.mkForce (serviceSlice cfg.systemSlices parent);
               # Active anchors retain established workloads across DNS failure.
