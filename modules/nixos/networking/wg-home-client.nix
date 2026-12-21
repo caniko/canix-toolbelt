@@ -226,14 +226,21 @@
       done <<< "$output"
     }
 
-    probe_ping() (
-      local stderr_file output diagnostic line status=0 unexpected_stderr=false
+    probe_ping() {
+      local stderr_file output diagnostic line status=0 read_status=0 unexpected_stderr=false
       stderr_file="$("${pkgs.coreutils}/bin/mktemp")" || fail "$?" "error=ping-stderr-create-failed"
-      trap 'rm -f -- "$stderr_file"' EXIT
       output="$(LC_ALL=C "$PING" -n -c 1 -W 2 -I "$WG_INTERFACE" "$WG_SERVER_VPN_IP" 2>"$stderr_file")" || status=$?
-      [ "$status" -ne 0 ] || return 0
+      if [ "$status" -eq 0 ]; then
+        rm -f -- "$stderr_file"
+        return 0
+      fi
 
-      diagnostic="$(< "$stderr_file")" || fail "$?" "error=ping-stderr-read-failed"
+      diagnostic="$(< "$stderr_file")" || {
+        read_status=$?
+        rm -f -- "$stderr_file"
+        fail "$read_status" "error=ping-stderr-read-failed"
+      }
+      rm -f -- "$stderr_file"
       if [ -n "$diagnostic" ]; then printf '%s\n' "$diagnostic" >&2; fi
       if [ "$status" -ne 1 ]; then
         if [ -z "$diagnostic" ] && [ -n "$output" ]; then printf '%s\n' "$output" >&2; fi
@@ -257,8 +264,8 @@
           ;;
       esac
       $unexpected_stderr && fail "$status" "error=ping-failed"
-      return 0
-    )
+      return 1
+    }
 
     try_candidate() {
       local family="$1" candidate="$2" endpoint before after waited timestamp
@@ -286,7 +293,19 @@
       }
       any_wg_set_succeeded=1
       current_endpoint="$endpoint"
-      probe_ping || exit "$?"
+      if probe_ping; then
+        after="$(latest_handshake)" || exit "$?"
+        timestamp="$("$DATE" +%s)" || fail "$?" "error=date-failed"
+        # WireGuard roams an active session to a new endpoint without rekeying
+        # until REKEY_AFTER_TIME (120s). An authenticated ICMP reply over the
+        # tunnel proves the candidate works immediately.
+        if [ "$after" -gt "$before" ] || { [ "$before" -gt 0 ] && [ "$before" -le "$timestamp" ] && [ $((timestamp - before)) -le "$healthy_window" ] && [ "$after" -ge "$before" ]; }; then
+          ATTEMPT_ENDPOINT="$endpoint"
+          ATTEMPT_HANDSHAKE="$after"
+          ATTEMPT_REASON=selected
+          return 0
+        fi
+      fi
 
       waited=0
       while [ "$waited" -le "$HANDSHAKE_WAIT_SECONDS" ]; do
@@ -307,9 +326,12 @@
     now="$("$DATE" +%s)" || fail "$?" "error=date-failed"
     wg_set_failure_status=0
     any_wg_set_succeeded=0
+    # WireGuard's REKEY_AFTER_TIME is 120s (up to ~145s with 25s
+    # persistentKeepalive) and REJECT_AFTER_TIME is 180s. A healthy window below
+    # 180s causes false-positive endpoint churn on every rekey cycle.
     healthy_window=$((REFRESH_SECONDS * 3))
-    if [ "$healthy_window" -lt 90 ]; then
-      healthy_window=90
+    if [ "$healthy_window" -lt 180 ]; then
+      healthy_window=180
     fi
 
     current_endpoint="$(peer_value endpoints)"
