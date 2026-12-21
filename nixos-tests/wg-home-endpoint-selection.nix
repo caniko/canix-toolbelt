@@ -116,7 +116,7 @@ in
       #!${pkgs.runtimeShell}
       if [ "$1" = route ] && [ "$2" = get ]; then
         case "$CASE" in
-          lan-onlink) printf '%s\n' "$3 dev eth0 src 192.0.2.20" ;;
+          lan-onlink|healthy-rekey-window|roam-active-session-to-lan) printf '%s\n' "$3 dev eth0 src 192.0.2.20" ;;
           lan-unreachable) printf '%s\n' 'RTNETLINK answers: Network is unreachable' >&2; exit 2 ;;
           lan-route-permission-denied) printf '%s\n' 'RTNETLINK answers: Operation not permitted' >&2; exit 2 ;;
           lan-route-syntax-error) printf '%s\n' 'Invalid route query' >&2; exit 1 ;;
@@ -183,7 +183,11 @@ in
       #!${pkgs.runtimeShell}
       IFS= read -r endpoint < "$TEST_ROOT/current-endpoint"
       case "$CASE:$endpoint" in
-        failed-v6:\[*|cooldown-rename-failed:\[*) ;;
+        failed-v6:\[*|cooldown-rename-failed:\[*|roam-active-session-failed-candidate:\[*)
+          printf '%s\n' '1 packets transmitted, 0 received, 100% packet loss'
+          exit 1
+          ;;
+        roam-active-session-to-lan:192.0.2.31:54321) ;;
         offline:*|offline-no-v6-route:*|mixed-candidate-set-failed:*)
           printf '%s\n' '1 packets transmitted, 0 received, 100% packet loss'
           exit 1
@@ -261,6 +265,14 @@ in
           promotion)
             printf '%s\n' '198.51.100.10:54321' > "$TEST_ROOT/current-endpoint"
             printf '%s\n' 990 > "$TEST_ROOT/handshake"
+            ;;
+          healthy-rekey-window)
+            printf '%s\n' '192.0.2.31:54321' > "$TEST_ROOT/current-endpoint"
+            printf '%s\n' 860 > "$TEST_ROOT/handshake"
+            ;;
+          roam-active-session-to-lan|roam-active-session-failed-candidate)
+            printf '%s\n' '198.51.100.10:54321' > "$TEST_ROOT/current-endpoint"
+            printf '%s\n' 970 > "$TEST_ROOT/handshake"
             ;;
           lan-roamed|lan-unreachable)
             printf '%s\n' '192.0.2.31:54321' > "$STATE_DIRECTORY/last-endpoint"
@@ -448,5 +460,25 @@ in
       run_case promotion
       grep -Fx '[2001:db8::10]:54321' "$TEST_ROOT/current-endpoint"
       grep -F 'family=IPv6 candidate=2001:db8::10 handshake=1000 selected=true' "$TEST_ROOT/output"
+
+      # A 140s-old handshake is within WireGuard's normal 120s+25s rekey window
+      # (<= 180s REJECT_AFTER_TIME) and must stay on the existing endpoint.
+      run_case healthy-rekey-window
+      test ! -s "$TEST_ROOT/wg.log"
+      grep -Fx '192.0.2.31:54321' "$TEST_ROOT/current-endpoint"
+      grep -F 'family=LAN candidate=192.0.2.31 handshake=860 selected=healthy-existing' "$TEST_ROOT/output"
+
+      # Roaming an active (<120s) session to a working LAN endpoint succeeds on
+      # encrypted ping reply without requiring a new WireGuard handshake.
+      run_case roam-active-session-to-lan
+      grep -Fx '192.0.2.31:54321' "$TEST_ROOT/current-endpoint"
+      grep -Fx '192.0.2.31:54321' "$STATE_DIRECTORY/last-endpoint"
+      grep -F 'family=LAN candidate=192.0.2.31 handshake=970 selected=true' "$TEST_ROOT/output"
+
+      # An active session must not falsely accept a dead candidate whose ping
+      # loses packets without a newer handshake.
+      run_case roam-active-session-failed-candidate
+      grep -Fx '198.51.100.10:54321' "$TEST_ROOT/current-endpoint"
+      grep -F 'family=IPv6 candidate=2001:db8::10 handshake=970 fallback=handshake-not-newer' "$TEST_ROOT/output"
     '';
   }
