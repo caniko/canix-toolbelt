@@ -10,6 +10,10 @@ pkgs.rustPlatform.buildRustPackage {
   src = pkgs.lib.cleanSource ../.;
   cargoLock.lockFile = ../Cargo.lock;
   buildFeatures = ["cli"] ++ pkgs.lib.optional buildTrain "build-train" ++ pkgs.lib.optional directNetwork "direct-network" ++ pkgs.lib.optional browserGpuGuard "browser-gpu-guard";
+  # Keep the executable contract of the browser-containment NixOS module.
+  postInstall = pkgs.lib.optionalString browserGpuGuard ''
+    mv "$out/bin/canix-toolbelt-browser-gpu-guard" "$out/bin/browser-gpu-guard"
+  '';
   nativeBuildInputs = [pkgs.cmake pkgs.pkg-config pkgs.perl];
   # nixpkgs' cargo setup hook sets AWS_LC_SYS_USE_SYSTEM=1, so aws-lc-sys links this.
   buildInputs = [pkgs.aws-lc];

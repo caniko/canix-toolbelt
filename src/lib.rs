@@ -10,6 +10,8 @@ pub mod qualification;
 
 #[cfg(feature = "attic")]
 pub mod attic;
+#[cfg(all(target_os = "linux", feature = "browser-gpu-guard"))]
+pub mod browser_gpu_guard;
 #[cfg(all(unix, feature = "build-train"))]
 pub mod build_train;
 #[cfg(feature = "caddy-plugins")]

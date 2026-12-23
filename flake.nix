@@ -31,10 +31,8 @@
     # Home-manager module helpers (canix-toolbelt.homeModules.chromium-gpu)
     # build their wrappers with wrapper-manager. Pinned to match consumers;
     # wrapper-manager has no nixpkgs input of its own (it takes `pkgs` at the
-    # call site), so there is nothing to `follows`. Upstream lives on Codeberg;
-    # the caniko/wrapper-manager mirror keeps the pinned revision fetchable
-    # without depending on Codeberg's availability.
-    wrapper-manager.url = "github:caniko/wrapper-manager/51ad0422b925d830bf4af36979fed51209f79c0a";
+    # call site), so there is nothing to `follows`.
+    wrapper-manager.url = "git+https://codeberg.org/viperML/wrapper-manager.git?rev=51ad0422b925d830bf4af36979fed51209f79c0a";
     plinth.url = "github:caniko/plinth/trunk";
     secret-manager = {
       url = "github:caniko/secret-manager";
@@ -94,6 +92,7 @@
                 check-helpers = import ./nixos-tests/check-helpers.nix {inherit inputs pkgs;};
                 execution-protocol = import ./nixos-tests/execution-protocol.nix {inherit pkgs;};
                 build-train-eval = import ./nixos-tests/build-train-eval.nix {inherit pkgs inputs;};
+                power-cycle-relay-eval = import ./nixos-tests/power-cycle-relay-eval.nix {inherit pkgs;};
                 direct-network-eval = import ./nixos-tests/direct-network-eval.nix {inherit pkgs inputs;};
                 executor-admission-eval = import ./nixos-tests/executor-admission-eval.nix {inherit pkgs inputs;};
                 direct-network-transitions = import ./nixos-tests/direct-network-transitions.nix {inherit pkgs inputs;};
