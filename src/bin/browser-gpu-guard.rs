@@ -2,12 +2,12 @@
 #![forbid(unsafe_code)]
 
 #[cfg(target_os = "linux")]
-#[path = "browser-gpu-guard/linux.rs"]
-mod linux;
-
-#[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
-    linux::run()
+    use canix_toolbelt::browser_gpu_guard::{self, BrowserGpuGuardArgs};
+    use clap::Parser;
+
+    let args = BrowserGpuGuardArgs::parse();
+    browser_gpu_guard::run(&args)
 }
 
 #[cfg(not(target_os = "linux"))]

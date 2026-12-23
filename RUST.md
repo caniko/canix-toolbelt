@@ -10,9 +10,17 @@ TypeScript share byte and error-code fixtures; see
 Admission, authenticated IPC, engine lifecycle and application completion
 require separate qualification.
 
+## Browser GPU guard
+
+On Linux, enable `browser-gpu-guard` to embed `browser_gpu_guard::BrowserGpuGuardArgs`
+in a Clap command. `run_with_protected` combines caller-supplied process names
+with repeated `--protect-comm` values. Canicode and T3 are protected by default.
+Use `canix-toolbelt-browser-gpu-guard --once --dry-run` to sample without sending
+signals. The NixOS package installs the command as `browser-gpu-guard`.
+
 ## Shared construction
 
-The optional Unix `build-train` feature uses Fleetix 0.18.0.
+The optional Unix `build-train` feature uses Fleetix 0.19.0.
 Fleetix builds its native coordinator and frontend on `nix-manager-core`'s
 named-output frontier. Toolbelt re-exports `build_train::Connection`, `Service`,
 `serve` and `policy_identity` unchanged, so consumers can mix both APIs.

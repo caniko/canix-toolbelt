@@ -1,6 +1,7 @@
 //! Polling mitigation for browser DMA-BUF leaks and host GPU memory pressure.
 //! A rapid leak or unreadable kernel accounting can outrun the guard.
 
+use anyhow::Context;
 use clap::Parser;
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use std::collections::BTreeMap;
@@ -45,6 +46,7 @@ const PROTECTED: &[&str] = &[
     "immich",
     "t3code",
     "t3-",
+    "canicode",
     "opencode",
     "steam",
     "steamwebhelper",
@@ -53,9 +55,10 @@ const PROTECTED: &[&str] = &[
     "xdg-desktop-por",
 ];
 
+/// Polling thresholds and containment options shared by the standalone guard and host CLIs.
 #[derive(Parser)]
 #[command(about = "Mitigate browser DMA-BUF leaks and host GPU memory pressure")]
-struct BrowserGpuGuardCmd {
+pub struct BrowserGpuGuardArgs {
     /// Polling interval in seconds
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
     interval_secs: u64,
@@ -83,27 +86,63 @@ struct BrowserGpuGuardCmd {
     /// Minimum time between interventions on the same target
     #[arg(long, default_value_t = 60)]
     cooldown_secs: u64,
+    /// Protect an additional process name (case-insensitive, repeatable)
+    #[arg(long = "protect-comm")]
+    pub extra_protected: Vec<String>,
 }
 
-pub(super) fn run() -> std::process::ExitCode {
-    match BrowserGpuGuardCmd::parse().run() {
+/// Run the standalone guard, reporting failures to stderr.
+pub fn run(args: &BrowserGpuGuardArgs) -> std::process::ExitCode {
+    match run_with_protected(args, &[]) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("browser-gpu-guard: {error}");
+            eprintln!("browser-gpu-guard: {error:#}");
             std::process::ExitCode::FAILURE
         }
     }
 }
 
-impl BrowserGpuGuardCmd {
-    fn run(self) -> io::Result<()> {
-        let uid = nix::unistd::geteuid().as_raw();
-        if uid == 0 && !self.dry_run {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "run browser-gpu-guard as the desktop user",
-            ));
-        }
+/// Run with additional process names protected alongside defaults and `--protect-comm`.
+pub fn run_with_protected(
+    args: &BrowserGpuGuardArgs,
+    extra_protected: &[&str],
+) -> anyhow::Result<()> {
+    let user = User {
+        uid: rustix::process::geteuid().as_raw(),
+        cli: &args.extra_protected,
+        extra: extra_protected,
+    };
+    args.monitor(user)
+}
+
+// Keep the same exclusions for the initial scan and every pre-signal identity check.
+#[derive(Clone, Copy)]
+struct User<'a> {
+    uid: u32,
+    cli: &'a [String],
+    extra: &'a [&'a str],
+}
+
+impl User<'_> {
+    fn read(self, procfs: &Path, pid: i32) -> Option<Proc> {
+        let mut process = Proc::read(procfs, pid, self.uid)?;
+        process.extra_protected = self
+            .cli
+            .iter()
+            .map(String::as_str)
+            .chain(self.extra.iter().copied())
+            .any(|name| process.comm.eq_ignore_ascii_case(name));
+        Some(process)
+    }
+}
+
+impl BrowserGpuGuardArgs {
+    fn monitor(&self, user: User<'_>) -> anyhow::Result<()> {
+        let uid = user.uid;
+        anyhow::ensure!(
+            uid != 0 || self.dry_run,
+            "run browser-gpu-guard as the desktop user"
+        );
         let procfs = Path::new("/proc");
         let mut stage1 = BTreeMap::new();
         let mut stage2 = 0;
@@ -112,7 +151,8 @@ impl BrowserGpuGuardCmd {
             let started = Instant::now();
             let host = HostSample::read(procfs);
             let pressure = sustained(&mut stage2, host.breach(), self.sustained_samples);
-            let inventory = processes(procfs, uid)?;
+            let inventory =
+                processes(procfs, user).context("scanning /proc for browser GPU guard")?;
             let groups = self.sample(procfs, &inventory, pressure, uid);
 
             cooldown.retain(|_, last: &mut Instant| {
@@ -145,7 +185,7 @@ impl BrowserGpuGuardCmd {
                 })
                 .flatten();
             if let Some((target, group)) = victim {
-                self.act("stage2-gpu-memory-pressure", &host, target, group, uid);
+                self.act("stage2-gpu-memory-pressure", &host, target, group, user);
                 cooldown.insert(target.clone(), Instant::now());
                 stage1.remove(target);
                 // Require fresh evidence that stopping this target did not relieve pressure.
@@ -156,7 +196,7 @@ impl BrowserGpuGuardCmd {
                     .filter(|(target, _)| stage1[*target] >= self.sustained_samples)
                 {
                     if !cooldown.contains_key(target) {
-                        self.act("stage1-dmabuf-fd-leak", &host, target, group, uid);
+                        self.act("stage1-dmabuf-fd-leak", &host, target, group, user);
                         cooldown.insert(target.clone(), Instant::now());
                     }
                 }
@@ -220,7 +260,7 @@ impl BrowserGpuGuardCmd {
         groups
     }
 
-    fn act(&self, stage: &str, host: &HostSample, target: &Target, group: &Group, uid: u32) {
+    fn act(&self, stage: &str, host: &HostSample, target: &Target, group: &Group, user: User<'_>) {
         let action = if self.dry_run {
             "[dry-run] would stop"
         } else {
@@ -234,7 +274,7 @@ impl BrowserGpuGuardCmd {
             host.counters(),
         );
         if !self.dry_run {
-            contain(target, &group.members, uid);
+            contain(target, &group.members, user);
         }
     }
 }
@@ -468,6 +508,7 @@ struct Proc {
     exe: String,
     cgroup: String,
     rss_swap: u64,
+    extra_protected: bool,
 }
 
 impl Proc {
@@ -499,6 +540,7 @@ impl Proc {
                 start: start_ticks,
             },
             parent,
+            extra_protected: false,
             comm,
             exe,
             cgroup: cgroup.into(),
@@ -511,6 +553,7 @@ impl Proc {
     fn excluded(&self) -> bool {
         self.id.pid <= 1
             || u32::try_from(self.id.pid) == Ok(std::process::id())
+            || self.extra_protected
             || [&self.comm, &self.exe, &self.cgroup]
                 .iter()
                 .any(|name| protected_name(name))
@@ -554,12 +597,12 @@ impl Proc {
     }
 }
 
-fn processes(procfs: &Path, uid: u32) -> io::Result<BTreeMap<i32, Proc>> {
+fn processes(procfs: &Path, user: User<'_>) -> io::Result<BTreeMap<i32, Proc>> {
     Ok(fs::read_dir(procfs)?
         .flatten()
         .filter_map(|entry| {
             let pid = entry.file_name().to_str()?.parse().ok()?;
-            Some((pid, Proc::read(procfs, pid, uid)?))
+            Some((pid, user.read(procfs, pid)?))
         })
         .collect())
 }
@@ -600,21 +643,21 @@ fn exclusive_unit(
     (!members.is_empty() && members.iter().copied().all(&mut eligible)).then_some(members)
 }
 
-fn checked_process(procfs: &Path, pid: i32, uid: u32) -> Option<Proc> {
-    let process = Proc::read(procfs, pid, uid)?;
-    let parent = Proc::read(procfs, process.parent, uid);
+fn checked_process(procfs: &Path, pid: i32, user: User<'_>) -> Option<Proc> {
+    let process = user.read(procfs, pid)?;
+    let parent = user.read(procfs, process.parent);
     process.tracked(parent.as_ref()).then_some(process)
 }
 
-fn contain(target: &Target, members: &[ProcId], uid: u32) {
+fn contain(target: &Target, members: &[ProcId], user: User<'_>) {
     let procfs = Path::new("/proc");
     let pins = members
         .iter()
-        .filter_map(|&id| Pin::open(procfs, id, uid, target.cgroup()))
+        .filter_map(|&id| Pin::open(procfs, id, user, target.cgroup()))
         .collect::<Vec<_>>();
     // Never stop the unit: its membership can change after validation, and
     // systemd can propagate stops to other units.
-    signal_then_kill(procfs, &pins, uid);
+    signal_then_kill(procfs, &pins, user);
 }
 
 struct Pin {
@@ -623,7 +666,7 @@ struct Pin {
 }
 
 impl Pin {
-    fn open(procfs: &Path, id: ProcId, uid: u32, cgroup: &str) -> Option<Self> {
+    fn open(procfs: &Path, id: ProcId, user: User<'_>, cgroup: &str) -> Option<Self> {
         let fd = match pidfd_open(Pid::from_raw(id.pid)?, PidfdFlags::empty()) {
             Ok(fd) => fd,
             Err(error) => {
@@ -633,15 +676,15 @@ impl Pin {
                 return None;
             }
         };
-        let process = checked_process(procfs, id.pid, uid)?;
+        let process = checked_process(procfs, id.pid, user)?;
         (process.id == id && process.cgroup == cgroup).then_some(Self { process, fd })
     }
 
-    fn eligible(&self, procfs: &Path, uid: u32) -> bool {
-        let Some(current) = Proc::read(procfs, self.process.id.pid, uid) else {
+    fn eligible(&self, procfs: &Path, user: User<'_>) -> bool {
+        let Some(current) = user.read(procfs, self.process.id.pid) else {
             return false;
         };
-        let parent = Proc::read(procfs, current.parent, uid);
+        let parent = user.read(procfs, current.parent);
         current.id == self.process.id
             && current.cgroup == self.process.cgroup
             && !current.excluded()
@@ -653,8 +696,8 @@ impl Pin {
                     && current.exe == self.process.exe))
     }
 
-    fn signal(&self, procfs: &Path, uid: u32, signal: Signal) {
-        if !self.eligible(procfs, uid) {
+    fn signal(&self, procfs: &Path, user: User<'_>, signal: Signal) {
+        if !self.eligible(procfs, user) {
             return;
         }
         // A reused PID cannot receive a signal through this descriptor.
@@ -670,19 +713,21 @@ impl Pin {
 }
 
 fn wait(pins: &[Pin]) {
-    use nix::poll::{PollFd, PollFlags, poll};
-    use std::os::fd::AsFd;
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut pending: Vec<_> = pins
         .iter()
-        .map(|pin| PollFd::new(pin.fd.as_fd(), PollFlags::POLLIN))
+        .map(|pin| PollFd::new(&pin.fd, PollFlags::IN))
         .collect();
     let started = Instant::now();
     while !pending.is_empty() && started.elapsed() < GRACE {
-        let remaining_ms =
-            u16::try_from(GRACE.saturating_sub(started.elapsed()).as_millis()).unwrap_or(u16::MAX);
-        match poll(&mut pending, remaining_ms) {
-            Ok(_) => pending.retain(|fd| fd.revents().is_some_and(|events| events.is_empty())),
-            Err(nix::errno::Errno::EINTR) => (),
+        let remaining = GRACE.saturating_sub(started.elapsed());
+        let timeout = Timespec {
+            tv_sec: i64::try_from(remaining.as_secs()).unwrap_or(i64::MAX),
+            tv_nsec: remaining.subsec_nanos().into(),
+        };
+        match poll(&mut pending, Some(&timeout)) {
+            Ok(_) => pending.retain(|fd| fd.revents().is_empty()),
+            Err(rustix::io::Errno::INTR) => (),
             Err(error) => {
                 eprintln!("browser-gpu-guard waiting on pidfds: {error}");
                 thread::sleep(GRACE.saturating_sub(started.elapsed()));
@@ -692,13 +737,13 @@ fn wait(pins: &[Pin]) {
     }
 }
 
-fn signal_then_kill(procfs: &Path, pins: &[Pin], uid: u32) {
+fn signal_then_kill(procfs: &Path, pins: &[Pin], user: User<'_>) {
     for pin in pins {
-        pin.signal(procfs, uid, Signal::TERM);
+        pin.signal(procfs, user, Signal::TERM);
     }
     wait(pins);
     for pin in pins {
-        pin.signal(procfs, uid, Signal::KILL);
+        pin.signal(procfs, user, Signal::KILL);
     }
 }
 
@@ -718,6 +763,7 @@ mod tests {
                 exe: String::new(),
                 cgroup: cgroup.into(),
                 rss_swap: 0,
+                extra_protected: false,
             }
         }
     }
@@ -777,6 +823,8 @@ mod tests {
             "obs",
             "blender",
             "t3code",
+            "t3-desktop",
+            "canicode",
             "pipewire",
             "steam",
             "gamescope",
@@ -969,12 +1017,23 @@ mod tests {
             }
         );
         assert_eq!((process.parent, process.rss_swap), (26, 11));
+        let args = BrowserGpuGuardArgs::parse_from(["guard", "--protect-comm", "FIREFOX"]);
+        let user = User {
+            uid: 1000,
+            cli: &args.extra_protected,
+            extra: &["zoom"],
+        };
+        assert!(checked_process(procfs.path(), 50, user).is_none());
+        fs::write(dir.join("comm"), "Zoom\n").unwrap();
+        assert!(checked_process(procfs.path(), 50, user).is_none());
+        fs::write(dir.join("comm"), "Chromium\n").unwrap();
+        assert!(checked_process(procfs.path(), 50, user).is_some());
         assert!(Proc::read(procfs.path(), 50, 1001).is_none());
         fs::write(dir.join("status"), "Uid:\t1000\t1001\t1001\t1001\n").unwrap();
         assert!(Proc::read(procfs.path(), 50, 1000).is_none());
     }
 
-    fn defaults() -> BrowserGpuGuardCmd {
-        BrowserGpuGuardCmd::parse_from(["guard"])
+    fn defaults() -> BrowserGpuGuardArgs {
+        BrowserGpuGuardArgs::parse_from(["guard"])
     }
 }

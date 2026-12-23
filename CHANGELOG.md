@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
+### Added
+
+- Embed the Linux browser GPU guard with `browser_gpu_guard::run_with_protected`.
+  The guard protects Canicode by default and accepts repeated `--protect-comm` names.
+
+### Changed
+
+- Re-export Fleetix 0.19.0 build-train types. Consumers sharing these types
+  must use the same Fleetix minor version.
+- Fetch wrapper-manager directly from Codeberg at the existing revision.
+
+### Fixed
+
+- Power-cycle relays now call Home Assistant directly with a systemd credential.
+  Set `offDurationSeconds` to change the ten-second delay or `command` to
+  replace the Home Assistant action.
+
 ## [0.15.0] - 2026-12-18
 
 ### Added
@@ -470,7 +489,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registry Fleetix `0.2` integration, allowing downstream consumers to share
   one supported Fleetix series with the runtime loader.
 
-[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.15.0...HEAD
+[Unreleased]: https://github.com/caniko/canix-toolbelt/compare/0.16.0...HEAD
+[0.16.0]: https://github.com/caniko/canix-toolbelt/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/caniko/canix-toolbelt/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/caniko/canix-toolbelt/compare/0.13.0...0.14.0
 [0.13.0]: https://github.com/caniko/canix-toolbelt/compare/0.12.0...0.13.0

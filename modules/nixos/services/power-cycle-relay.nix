@@ -5,19 +5,32 @@
   ...
 }: let
   cfg = config.canix-toolbelt.services.power-cycle-relay;
-  allHosts = config.canix-toolbelt.hosts;
   inherit (lib) mapAttrs' mkEnableOption mkIf mkOption types;
 
-  mkPowerCycleScript = name: _target: let
-    host = allHosts.${name} or {};
-    canixBin = "${pkgs.canix}/bin/canix";
+  mkPowerCycleScript = name: target: let
+    # curl resolves variables as it parses each --expand-header.
+    curl = ''${lib.getExe pkgs.curl} --disable "$@"'';
+    switch = action:
+      lib.escapeShellArgs [
+        "--fail"
+        "--silent"
+        "--show-error"
+        "--max-time"
+        "30"
+        "--expand-header"
+        "Authorization: Bearer {{token:trim}}"
+        "--json"
+        (builtins.toJSON {entity_id = target.entityId;})
+        "--globoff"
+        "--url"
+        "${lib.removeSuffix "/" cfg.haUrl}/api/services/switch/${action}"
+      ];
   in
     pkgs.writeShellScript "power-cycle-${name}" ''
-      exec ${canixBin} power-cycle \
-        "${name}" \
-        --ha-url "${cfg.haUrl}" \
-        --ha-token-file "${cfg.haTokenFile}" \
-        ${lib.optionalString ((host.macAddress or null) != null) ''--mac "${host.macAddress}"''}
+      set -eu
+      ${curl} ${switch "turn_off"}
+      ${lib.getExe' pkgs.coreutils "sleep"} ${toString cfg.offDurationSeconds}
+      exec ${curl} ${switch "turn_on"}
     '';
 in {
   options.canix-toolbelt.services.power-cycle-relay = {
@@ -33,6 +46,18 @@ in {
       default = {};
     };
 
+    offDurationSeconds = mkOption {
+      type = types.ints.positive;
+      default = 10;
+      description = "Seconds to leave the switch off before restoring power.";
+    };
+
+    command = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Override systemd ExecStart for each target instead of using Home Assistant. No HA credential is loaded.";
+    };
+
     haUrl = mkOption {
       type = types.str;
       default = "http://127.0.0.1:8123";
@@ -46,16 +71,19 @@ in {
   };
 
   config = mkIf (cfg.enable && cfg.targets != {}) {
-    environment.systemPackages = [pkgs.curl];
-
     systemd.services =
       mapAttrs' (name: target: {
         name = "power-cycle-${name}";
         value = {
-          description = "Power cycle ${name} via Home Assistant smart plug";
+          description = "Power cycle ${name}";
           serviceConfig = {
             Type = "oneshot";
-            ExecStart = mkPowerCycleScript name target;
+            ExecStart =
+              if cfg.command != null
+              then cfg.command
+              # Only systemd expands %d, not the shell script.
+              else "${mkPowerCycleScript name target} --variable token@%d/ha-token";
+            LoadCredential = mkIf (cfg.command == null) ["ha-token:${cfg.haTokenFile}"];
           };
         };
       })
